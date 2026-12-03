@@ -27,6 +27,8 @@ interface DetectBody {
 interface CheckBody {
   mode: 'check'
   pageText: string
+  /** Known characters this page mentions (names). */
+  characters?: string[]
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -109,9 +111,7 @@ export async function POST(req: NextRequest) {
 
     if (body.mode === 'check') {
       const objects = (body.objects ?? []).filter((o) => o?.name?.trim())
-      if (!objects.length || !body.page?.b64) {
-        return NextResponse.json({ pass: true, issues: [] })
-      }
+      if (!body.page?.b64) return NextResponse.json({ pass: true, issues: [] })
       const images: Img[] = []
       if (body.cover) images.push(body.cover)
       for (const o of objects) if (o.hasImage && o.image) images.push(o.image)
@@ -122,7 +122,8 @@ export async function POST(req: NextRequest) {
           body.pageText ?? '',
           body.sceneNote ?? '',
           objects.map((o) => ({ ...o, hasImage: Boolean(o.hasImage && o.image) })),
-          Boolean(body.cover)
+          Boolean(body.cover),
+          strList(body.characters, 12)
         ),
         images,
         json: true,

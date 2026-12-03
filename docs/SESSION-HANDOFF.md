@@ -26,6 +26,15 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Characters must be visible, faces readable**: every page prompt now has a
+  `CHARACTER_FRAMING` rule (whole head/face in frame, not from behind or hidden,
+  expression readable, show the feeling; scene notes take priority). The
+  after-painting check (`/api/objects` `check`) now runs on EVERY AI page, not
+  only pages with story objects, and also flags a named character whose face is
+  cut off/hidden/turned away/too small (`pageCharacters` passes the cast names
+  the page mentions; scenery pages skip it). Auto-fix and Fix it work the same.
+  Badge wording is now "✓ Check passed" / "⚠ Needs a fix"; every AI page
+  without a check offers "Check this page".
 - **Story object consistency** (Illustrate tab → *Story objects & places*;
   `StoryObjectsPanel.tsx`, `lib/objects/{match,prompts,client}.ts`,
   `/api/objects`). Recurring props/places (the spiral tube slide, the treehouse)

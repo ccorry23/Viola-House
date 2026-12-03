@@ -4,6 +4,7 @@ import { db, patchPage } from '@/lib/db/dexie'
 import { compactImage, generatePageImage } from '@/lib/images/client'
 import type { Book, ObjectCheck, Page, StoryObject } from '@/lib/types'
 import {
+  mentions,
   mergeScan,
   objectsForPage,
   scanSignature,
@@ -150,17 +151,26 @@ export interface CheckIssue {
   fix: string
 }
 
-/** Compare a page picture with the locked objects that belong on it. */
+/** Known characters (from "Your characters") that this page's text names. */
+export function pageCharacters(book: Book, page: Page): string[] {
+  const text = `${page.text} ${page.sceneNote ?? ''}`
+  return (book.cast ?? [])
+    .map((c) => c.name.trim())
+    .filter((n) => n && (mentions(text, n) || mentions(text, n.split(/\s+/)[0])))
+}
+
+/**
+ * Check a page picture: the locked story objects that belong on it, and that
+ * the characters the page is about are visible with readable faces.
+ */
 export async function checkPageObjects(
   book: Book,
   page: Page,
   image: Blob,
   objects: StoryObject[]
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
-  const names = objects.map((o) => o.name)
-  if (!objects.length) {
-    return { check: { status: 'pass', issues: [], objects: [], checkedAt: Date.now() }, issues: [] }
-  }
+  const characters = pageCharacters(book, page)
+  const names = [...characters, ...objects.map((o) => o.name)]
   const [cover, pageImg, objs] = await Promise.all([
     book.style.characterSheet ? compactImage(book.style.characterSheet, 768) : undefined,
     compactImage(image, 1024),
@@ -177,6 +187,7 @@ export async function checkPageObjects(
   const res = await callObjects<{ pass: boolean; issues: CheckIssue[] }>({
     mode: 'check',
     pageText: page.text,
+    characters,
     sceneNote: page.sceneNote ?? '',
     objects: objs,
     cover,
@@ -197,7 +208,7 @@ export async function checkPageObjects(
 export const AUTO_FIX_TRIES = 2
 
 /**
- * Paint a page, then check its story objects; if the check flags it and
+ * Paint a page, then check it (story objects + visible character faces); if the check flags it and
  * auto-fix is on, paint again with the failed rules stressed (up to
  * AUTO_FIX_TRIES more times). Returns the best picture and its check — the
  * first one that passes, otherwise the last attempt. A check that can't run
@@ -215,17 +226,16 @@ export async function paintPageWithChecks(
   const autoFix = opts.autoFix ?? book.autoFixObjects !== false
   let emphasis = opts.emphasis ?? []
   let last: { image: Blob; check?: ObjectCheck } | null = null
-  const tries = objects.length && autoFix ? 1 + AUTO_FIX_TRIES : 1
+  const tries = autoFix ? 1 + AUTO_FIX_TRIES : 1
 
   for (let attempt = 0; attempt < tries; attempt++) {
-    if (attempt > 0) opts.onStatus?.(`Fixing story objects (try ${attempt + 1} of ${tries})…`)
+    if (attempt > 0) opts.onStatus?.(`Fixing the picture (try ${attempt + 1} of ${tries})…`)
     const image = await generatePageImage(book.style, page.text, book.cast ?? [], {
       objects,
       sceneNote: page.sceneNote,
       emphasis,
     })
-    if (!objects.length) return { image }
-    opts.onStatus?.('Checking story objects…')
+    opts.onStatus?.('Checking the picture…')
     try {
       const { check, issues } = await checkPageObjects(book, page, image, objects)
       last = { image, check }

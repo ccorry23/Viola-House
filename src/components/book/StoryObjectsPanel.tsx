@@ -135,7 +135,7 @@ export function StoryObjectsPanel({
                 onChange={(e) => patchBook(book.id, { autoFixObjects: e.target.checked })}
                 className="h-3.5 w-3.5 accent-[color:var(--accent)]"
               />
-              Auto-fix pages that don’t match (up to 2 retries, each one another picture)
+              Auto-fix pages that fail the check (up to 2 retries, each one another picture)
             </label>
           </div>
 

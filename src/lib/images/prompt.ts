@@ -33,6 +33,15 @@ const SAFE_FRAMING =
   'comfortably clear of all four outer edges. Let only background extend into the outer edges; never ' +
   'place anything important right against the top, bottom, or sides, because the edges get trimmed.'
 
+// Characters the page is about must actually be seen: the story's emotion
+// lives in their faces, and a cropped or turned-away hero loses the moment.
+const CHARACTER_FRAMING =
+  'Every character this moment is about must be clearly visible and the focus of the picture: ' +
+  'their whole head and face inside the frame (never cropped by an edge, cut off at the eyes, or ' +
+  'hidden behind an object or another character), facing the viewer or in three-quarter view (not ' +
+  'from behind), and large enough that their facial expression reads at a glance. Show the feeling ' +
+  'the text describes clearly on their face and in their body language. (Scene composition notes, if any, take priority.)'
+
 // Interior pages carry story text over the bottom of the page (on a soft scrim),
 // so keep the lower strip calm and free of anything the reader must see.
 const PAGE_TEXT_AREA =
@@ -98,6 +107,7 @@ export function buildPagePrompt(
     `Illustrate this moment from the story: "${pageText.trim()}"`,
     note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
+    CHARACTER_FRAMING,
     objectClause(objects, firstObject),
     hasCover ? COVER_OBJECT_RULE : '',
     fixes.length
