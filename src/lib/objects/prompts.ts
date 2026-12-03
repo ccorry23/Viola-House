@@ -1,0 +1,88 @@
+/**
+ * Prompts for the two story-object AI jobs (server side): finding recurring
+ * objects in a manuscript + cover, and checking a finished page picture
+ * against the locked descriptions and reference pictures.
+ */
+
+import { OBJECT_BASELINE_RULES } from './match'
+
+export const OBJECT_SYSTEM =
+  'You are a meticulous continuity supervisor for children’s picture books. You make sure ' +
+  'recurring props, places, vehicles and buildings look identical on every page.'
+
+export function buildDetectPrompt(pages: string[], hasCover: boolean, cast: string[]): string {
+  const numbered = pages.map((t, i) => `Page ${i}: ${t.trim()}`).join('\n')
+  return [
+    'Find the recurring STORY OBJECTS in this picture book: props, places/settings, vehicles and ' +
+      'buildings that a reader will see on more than one page, or that are shown on the cover and ' +
+      'appear on at least one page. Examples: a spiral tube slide, the treehouse, a red wagon, the ' +
+      'kitchen, the soccer field.',
+    'Do NOT include characters (people or animals with a role in the story)' +
+      (cast.length ? `, and do not include these known characters: ${cast.join(', ')}` : '') +
+      '. Do not include generic background filler that changes freely (sky, grass, trees in passing).',
+    hasCover
+      ? 'The image provided is the book cover and is the FIRST source of truth: if an object is ' +
+        'visible on it, describe it exactly as drawn there and give its bounding box.'
+      : 'There is no cover image yet; describe each object from the text, choosing one clear, ' +
+        'specific design that fits the story.',
+    'For each object write a precise, LOCKED visual description an illustrator can follow on every ' +
+      'page (1–3 sentences): shape, size relative to the characters, proportions, colours, ' +
+      'material, whether it is enclosed or open, straight or winding, and how characters use it ' +
+      '(for example "children ride INSIDE the tube; only their head shows at the exit").',
+    'Add "mustNot" rules only when the cover or text clearly establishes something an illustrator ' +
+      'might get wrong (for example "never an open slide", "child never rides on top of the tube"). ' +
+      'Otherwise leave it empty.',
+    'List the page numbers (as given below) where the object appears or is clearly implied, and the ' +
+      'other words the story uses for it as "aliases" (e.g. "slide", "the tube").',
+    'Return JSON only, in this shape: {"objects":[{"name":"spiral tube slide","aliases":["slide"],' +
+      '"kind":"prop|place|vehicle|building|other","description":"...","mustNot":["..."],' +
+      '"pages":[1,2],"onCover":true,"box":[ymin,xmin,ymax,xmax]}]} — box is the object’s ' +
+      'bounding box on the cover scaled 0–1000, only when onCover is true. Return at most 12 ' +
+      'objects, most important first. Return {"objects":[]} if there are none.',
+    `The story, page by page:\n${numbered}`,
+  ].join('\n\n')
+}
+
+export interface CheckObjectInput {
+  name: string
+  description: string
+  mustNot?: string[]
+  hasImage: boolean
+}
+
+/**
+ * The page picture is the LAST image; the cover is first (when present), then
+ * each object reference in order.
+ */
+export function buildCheckPrompt(
+  pageText: string,
+  sceneNote: string,
+  objects: CheckObjectInput[],
+  hasCover: boolean
+): string {
+  let ref = hasCover ? 2 : 1
+  const list = objects
+    .map((o) => {
+      const bits = [`- ${o.name}: ${o.description}`]
+      if (o.hasImage) bits.push(`(reference picture: image ${ref++})`)
+      if (o.mustNot?.length) bits.push(`Must NOT: ${o.mustNot.join('; ')}.`)
+      return bits.join(' ')
+    })
+    .join('\n')
+  return [
+    'Check the LAST image (a newly painted picture-book page) for continuity of these story objects.',
+    hasCover ? 'Image 1 is the book cover, the first source of truth for how objects look.' : '',
+    `Locked objects:\n${list}`,
+    `Rules: ${OBJECT_BASELINE_RULES}`,
+    `Page text: "${pageText.trim()}"` + (sceneNote.trim() ? `\nScene notes: "${sceneNote.trim()}"` : ''),
+    'Flag ONLY clear, visible mismatches a parent would notice: wrong shape or type (straight vs ' +
+      'spiral, open vs enclosed), clearly wrong size or proportions, clearly different colour or ' +
+      'material, a broken "must not" rule, or a character in the wrong position relative to the ' +
+      'object (on top instead of inside). Do not flag small differences in angle, lighting, detail, ' +
+      'or an object that is simply not in view because the page text does not need it.',
+    'Return JSON only: {"pass":true|false,"issues":[{"object":"name","problem":"short plain ' +
+      'description","fix":"what the picture must show instead"}]}. Empty issues when it passes.',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}

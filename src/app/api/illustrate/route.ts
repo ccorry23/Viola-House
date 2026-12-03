@@ -20,6 +20,16 @@ export const maxDuration = 60
 interface CastRef {
   name: string
   imageB64: string
+  mime?: string
+}
+
+/** A story object (prop/place) on this page, with its optional reference. */
+interface ObjectRef {
+  name: string
+  description: string
+  mustNot?: string[]
+  imageB64?: string
+  mime?: string
 }
 
 interface Body {
@@ -37,7 +47,16 @@ interface Body {
   /** For 'character': the character being drawn. */
   characterName?: string
   characterDescription?: string
+  /** For 'page' / 'refine': locked story objects on this page. */
+  objects?: ObjectRef[]
+  /** For 'page': the author's scene-composition note. */
+  sceneNote?: string
+  /** For 'page': fixes to stress after a failed consistency check. */
+  emphasis?: string[]
 }
+
+/** Never send more reference pictures than the model handles well. */
+const MAX_REFS = 10
 
 /**
  * Generate one illustration. Stateless by design: the client sends the style +
@@ -81,32 +100,56 @@ export async function POST(req: NextRequest) {
   const cast = (body.cast ?? []).filter(
     (c) => c?.name?.trim() && c?.imageB64
   )
+  // Story objects: every one gets its locked description; reference pictures
+  // only while there is room after the cover and the characters.
+  let room = MAX_REFS - (body.mode === 'refine' ? 1 : (body.referenceImageB64 ? 1 : 0) + cast.length)
+  const objects = (body.objects ?? [])
+    .filter((o) => o?.name?.trim())
+    .slice(0, 8)
+    .map((o) => {
+      const withImage = Boolean(o.imageB64) && room > 0
+      if (withImage) room--
+      return { ...o, withImage }
+    })
+  const objectInputs = objects.map((o) => ({
+    name: o.name,
+    description: o.description ?? '',
+    mustNot: o.mustNot,
+    hasImage: o.withImage,
+  }))
 
   const prompt =
     body.mode === 'reference'
       ? buildReferencePrompt(body.style)
       : body.mode === 'refine'
-        ? buildRefinePrompt(body.style, body.instruction!)
+        ? buildRefinePrompt(body.style, body.instruction!, objectInputs)
         : body.mode === 'character'
           ? buildCharacterPrompt(
               body.style,
               body.characterName!,
               body.characterDescription ?? ''
             )
-          : buildPagePrompt(
-              body.style,
-              body.pageText!,
-              cast.map((c) => c.name)
-            )
+          : buildPagePrompt(body.style, body.pageText!, cast.map((c) => c.name), {
+              objects: objectInputs,
+              sceneNote: body.sceneNote,
+              emphasis: body.emphasis,
+              hasCover: Boolean(body.referenceImageB64),
+            })
 
   // Assemble the reference images per mode. The cover always goes first so the
   // prompt's "FIRST image is the cover" instruction holds.
   const referenceImages: ReferenceImage[] = []
+  // Story-object pictures come last, in the same order the prompt numbers them.
+  const objectImages = objects
+    .filter((o) => o.withImage)
+    .map((o) => ({ b64: o.imageB64!, mime: o.mime }))
   if (body.mode === 'page') {
     if (body.referenceImageB64) referenceImages.push({ b64: body.referenceImageB64 })
-    for (const c of cast) referenceImages.push({ b64: c.imageB64 })
+    for (const c of cast) referenceImages.push({ b64: c.imageB64, mime: c.mime })
+    referenceImages.push(...objectImages)
   } else if (body.mode === 'refine') {
     if (body.baseImageB64) referenceImages.push({ b64: body.baseImageB64 })
+    referenceImages.push(...objectImages)
   } else if (body.mode === 'character') {
     if (body.referenceImageB64) referenceImages.push({ b64: body.referenceImageB64 })
   }

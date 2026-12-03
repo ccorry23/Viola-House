@@ -1,7 +1,7 @@
 'use client'
 
 import Dexie, { type EntityTable } from 'dexie'
-import type { Book, CastMember, ListingCopy, Page } from '../types'
+import type { Book, CastMember, ListingCopy, ObjectCheck, Page, StoryObject } from '../types'
 
 /**
  * Local-first store. This IndexedDB database is the app's source of truth and
@@ -113,7 +113,8 @@ const MAX_IMAGE_HISTORY = 5
 export async function setPageImageWithHistory(
   id: string,
   image: Blob,
-  source: 'ai' | 'upload'
+  source: 'ai' | 'upload',
+  objectCheck?: ObjectCheck
 ): Promise<void> {
   await db.transaction('rw', db.pages, async () => {
     const existing = await db.pages.get(id)
@@ -127,6 +128,8 @@ export async function setPageImageWithHistory(
       imageHistory: history,
       imageStatus: 'ready',
       imageSource: source,
+      // A check describes one specific picture; a new picture needs its own.
+      objectCheck,
       updatedAt: Date.now(),
     })
   })
@@ -142,6 +145,7 @@ export async function undoPageImage(id: string): Promise<void> {
     await db.pages.put({
       ...existing,
       image: prev,
+      objectCheck: undefined,
       imageHistory: rest,
       imageStatus: 'ready',
       updatedAt: Date.now(),
@@ -266,4 +270,106 @@ export async function undoCastMemberImage(
       return { ...m, image: prev, imageHistory: rest }
     })
   )
+}
+
+// ---- Story objects (recurring props / places) -------------------------------
+
+async function mutateObjects(
+  bookId: string,
+  fn: (objects: StoryObject[], book: Book) => Partial<Book> | StoryObject[]
+): Promise<void> {
+  await db.transaction('rw', db.books, async () => {
+    const b = await db.books.get(bookId)
+    if (!b) return
+    const out = fn(b.objects ?? [], b)
+    const patch = Array.isArray(out) ? { objects: out } : out
+    await db.books.put({ ...b, ...patch, updatedAt: Date.now() })
+  })
+}
+
+/** Add a blank object the author fills in; returns its id. */
+export async function addStoryObject(bookId: string): Promise<string> {
+  const id = crypto.randomUUID()
+  await mutateObjects(bookId, (objs) => [...objs, { id, name: '', description: '' }])
+  return id
+}
+
+/** Edit an object's text fields (editing also counts as reviewing it). */
+export async function patchStoryObject(
+  bookId: string,
+  objectId: string,
+  patch: Partial<Pick<StoryObject, 'name' | 'aliases' | 'description' | 'mustNot' | 'suggested'>>
+): Promise<void> {
+  await mutateObjects(bookId, (objs) =>
+    objs.map((o) => (o.id === objectId ? { ...o, ...patch } : o))
+  )
+}
+
+/** Delete an object; a scan won't suggest the same name again. */
+export async function removeStoryObject(bookId: string, objectId: string): Promise<void> {
+  await mutateObjects(bookId, (objs, book) => {
+    const gone = objs.find((o) => o.id === objectId)
+    return {
+      objects: objs.filter((o) => o.id !== objectId),
+      dismissedObjects: gone?.name.trim()
+        ? [...new Set([...(book.dismissedObjects ?? []), gone.name.trim()])]
+        : book.dismissedObjects,
+    }
+  })
+}
+
+/** Set (or clear, with null) an object's reference picture, keeping undo. */
+export async function setStoryObjectImage(
+  bookId: string,
+  objectId: string,
+  image: Blob | null,
+  source?: StoryObject['imageSource']
+): Promise<void> {
+  await mutateObjects(bookId, (objs) =>
+    objs.map((o) => {
+      if (o.id !== objectId) return o
+      const history = o.image
+        ? [o.image, ...(o.imageHistory ?? [])].slice(0, MAX_IMAGE_HISTORY)
+        : o.imageHistory ?? []
+      return { ...o, image: image ?? undefined, imageSource: image ? source : undefined, imageHistory: history }
+    })
+  )
+}
+
+/** Undo: restore an object's previous reference picture. */
+export async function undoStoryObjectImage(bookId: string, objectId: string): Promise<void> {
+  await mutateObjects(bookId, (objs) =>
+    objs.map((o) => {
+      if (o.id !== objectId) return o
+      const [prev, ...rest] = o.imageHistory ?? []
+      if (!prev) return o
+      return { ...o, image: prev, imageHistory: rest }
+    })
+  )
+}
+
+/**
+ * Merge a duplicate into another object: the kept one gains the other's name
+ * (as an alias), aliases, pages and rules, and its picture if it has none.
+ */
+export async function mergeStoryObjects(
+  bookId: string,
+  keepId: string,
+  dropId: string
+): Promise<void> {
+  await mutateObjects(bookId, (objs) => {
+    const keep = objs.find((o) => o.id === keepId)
+    const drop = objs.find((o) => o.id === dropId)
+    if (!keep || !drop || keep === drop) return objs
+    const merged: StoryObject = {
+      ...keep,
+      aliases: [...new Set([...(keep.aliases ?? []), drop.name, ...(drop.aliases ?? [])].filter((a) => a && a !== keep.name))],
+      pages: [...new Set([...(keep.pages ?? []), ...(drop.pages ?? [])])].sort((a, b) => a - b),
+      mustNot: [...new Set([...(keep.mustNot ?? []), ...(drop.mustNot ?? [])])],
+      image: keep.image ?? drop.image,
+      imageSource: keep.image ? keep.imageSource : drop.imageSource,
+      suggested: false,
+    }
+    return objs.filter((o) => o.id !== dropId).map((o) => (o.id === keepId ? merged : o))
+  })
 }
