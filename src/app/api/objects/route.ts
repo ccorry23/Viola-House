@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { generateText, MissingKeyError } from '@/lib/ai/text'
+import type { DetectedObject } from '@/lib/objects/match'
+import {
+  buildCheckPrompt,
+  buildDetectPrompt,
+  OBJECT_SYSTEM,
+  type CheckObjectInput,
+} from '@/lib/objects/prompts'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+interface Img {
+  b64: string
+  mime?: string
+}
+
+interface DetectBody {
+  mode: 'detect'
+  pages: string[]
+  cast?: string[]
+  cover?: Img
+}
+
+interface CheckBody {
+  mode: 'check'
+  pageText: string
+  sceneNote?: string
+  objects: (CheckObjectInput & { image?: Img })[]
+  cover?: Img
+  page: Img
+}
+
+const KINDS = ['prop', 'place', 'vehicle', 'building', 'other']
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    // Models occasionally wrap JSON in prose or a code fence.
+    const m = raw.match(/\{[\s\S]*\}/)
+    if (!m) return null
+    try {
+      return JSON.parse(m[0])
+    } catch {
+      return null
+    }
+  }
+}
+
+const strList = (v: unknown, max = 8) =>
+  Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()).slice(0, max)
+    : []
+
+/**
+ * Story-object AI jobs. 'detect' finds recurring props/places in the story
+ * (and their outline on the cover, for auto-cropping a reference picture).
+ * 'check' compares a finished page picture against the locked descriptions.
+ * Stateless, like /api/illustrate: the client sends everything it needs.
+ */
+export async function POST(req: NextRequest) {
+  let body: DetectBody | CheckBody
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: 'Bad request' }, { status: 400 })
+  }
+
+  try {
+    if (body.mode === 'detect') {
+      const pages = strList(body.pages, 200)
+      if (!pages.length) return NextResponse.json({ objects: [] })
+      const raw = await generateText({
+        system: OBJECT_SYSTEM,
+        prompt: buildDetectPrompt(pages, Boolean(body.cover), strList(body.cast, 20)),
+        images: body.cover ? [body.cover] : undefined,
+        json: true,
+        temperature: 0.2,
+      })
+      const parsed = parseJson(raw) as { objects?: unknown[] } | null
+      const objects: DetectedObject[] = (parsed?.objects ?? [])
+        .map((o) => {
+          const x = o as Record<string, unknown>
+          if (typeof x?.name !== 'string' || !x.name.trim()) return null
+          const box =
+            Array.isArray(x.box) && x.box.length === 4 && x.box.every((n) => typeof n === 'number')
+              ? (x.box as number[])
+              : undefined
+          return {
+            name: x.name.trim().slice(0, 60),
+            aliases: strList(x.aliases, 6),
+            kind: KINDS.includes(x.kind as string) ? (x.kind as DetectedObject['kind']) : 'other',
+            description: typeof x.description === 'string' ? x.description.trim().slice(0, 600) : '',
+            mustNot: strList(x.mustNot, 4),
+            pages: Array.isArray(x.pages)
+              ? x.pages.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < pages.length)
+              : [],
+            onCover: x.onCover === true && Boolean(box),
+            box,
+          } satisfies DetectedObject
+        })
+        .filter((o): o is NonNullable<typeof o> => o !== null)
+        .slice(0, 12)
+      return NextResponse.json({ objects })
+    }
+
+    if (body.mode === 'check') {
+      const objects = (body.objects ?? []).filter((o) => o?.name?.trim())
+      if (!objects.length || !body.page?.b64) {
+        return NextResponse.json({ pass: true, issues: [] })
+      }
+      const images: Img[] = []
+      if (body.cover) images.push(body.cover)
+      for (const o of objects) if (o.hasImage && o.image) images.push(o.image)
+      images.push(body.page)
+      const raw = await generateText({
+        system: OBJECT_SYSTEM,
+        prompt: buildCheckPrompt(
+          body.pageText ?? '',
+          body.sceneNote ?? '',
+          objects.map((o) => ({ ...o, hasImage: Boolean(o.hasImage && o.image) })),
+          Boolean(body.cover)
+        ),
+        images,
+        json: true,
+        temperature: 0,
+      })
+      const parsed = parseJson(raw) as { pass?: unknown; issues?: unknown[] } | null
+      if (!parsed) return NextResponse.json({ error: 'The check did not return a result' }, { status: 502 })
+      const issues = (parsed.issues ?? [])
+        .map((i) => {
+          const x = i as Record<string, unknown>
+          const problem = typeof x?.problem === 'string' ? x.problem.trim() : ''
+          if (!problem) return null
+          return {
+            object: typeof x.object === 'string' ? x.object.trim() : '',
+            problem,
+            fix: typeof x.fix === 'string' ? x.fix.trim() : '',
+          }
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .slice(0, 6)
+      return NextResponse.json({ pass: parsed.pass !== false && issues.length === 0, issues })
+    }
+
+    return NextResponse.json({ error: 'Invalid mode' }, { status: 400 })
+  } catch (err) {
+    if (err instanceof MissingKeyError) {
+      return NextResponse.json(
+        { error: 'Story objects need the Gemini API key (GEMINI_API_KEY).', code: 'no_key' },
+        { status: 501 }
+      )
+    }
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Story object request failed' },
+      { status: 500 }
+    )
+  }
+}

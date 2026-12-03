@@ -1,6 +1,6 @@
 'use client'
 
-import type { CastMember, StyleLock } from '@/lib/types'
+import type { CastMember, StoryObject, StyleLock } from '@/lib/types'
 
 export async function blobToBase64(blob: Blob): Promise<string> {
   const buf = await blob.arrayBuffer()
@@ -11,6 +11,48 @@ export async function blobToBase64(blob: Blob): Promise<string> {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
   }
   return btoa(binary)
+}
+
+/**
+ * A reference picture squeezed for the request: at most `maxDim` px on the
+ * long side, JPEG. Page requests carry several references, and Vercel caps a
+ * request at ~4.5 MB, so full-size PNGs for every character and object would
+ * not fit. JPEG at this size is plenty for "match this design".
+ */
+export async function compactImage(
+  blob: Blob,
+  maxDim = 1024
+): Promise<{ b64: string; mime: string }> {
+  const bmp = await createImageBitmap(blob)
+  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height))
+  const w = Math.max(1, Math.round(bmp.width * scale))
+  const h = Math.max(1, Math.round(bmp.height * scale))
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d', { alpha: false })!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, w, h)
+  ctx.drawImage(bmp, 0, 0, w, h)
+  bmp.close?.()
+  const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9))
+  if (!out) throw new Error('Could not prepare a reference picture')
+  return { b64: await blobToBase64(out), mime: 'image/jpeg' }
+}
+
+/** A page's story objects as the illustrate route expects them. */
+export async function objectPayload(objects: StoryObject[]) {
+  return Promise.all(
+    objects.map(async (o) => {
+      const img = o.image ? await compactImage(o.image, 768) : null
+      return {
+        name: o.name.trim(),
+        description: o.description,
+        mustNot: o.mustNot ?? [],
+        ...(img ? { imageB64: img.b64, mime: img.mime } : {}),
+      }
+    })
+  )
 }
 
 export function base64ToBlob(b64: string, mime = 'image/png'): Blob {
@@ -80,7 +122,12 @@ export async function generateReferenceSheet(style: StyleLock): Promise<Blob> {
 export async function generatePageImage(
   style: StyleLock,
   pageText: string,
-  cast: CastMember[] = []
+  cast: CastMember[] = [],
+  extras: {
+    objects?: StoryObject[]
+    sceneNote?: string
+    emphasis?: string[]
+  } = {}
 ): Promise<Blob> {
   const referenceImageB64 = style.characterSheet
     ? await blobToBase64(style.characterSheet)
@@ -88,10 +135,10 @@ export async function generatePageImage(
   const castPayload = await Promise.all(
     cast
       .filter((c) => c.name.trim() && c.image)
-      .map(async (c) => ({
-        name: c.name.trim(),
-        imageB64: await blobToBase64(c.image!),
-      }))
+      .map(async (c) => {
+        const img = await compactImage(c.image!)
+        return { name: c.name.trim(), imageB64: img.b64, mime: img.mime }
+      })
   )
   return callIllustrate({
     mode: 'page',
@@ -99,6 +146,9 @@ export async function generatePageImage(
     pageText,
     referenceImageB64,
     cast: castPayload,
+    objects: await objectPayload(extras.objects ?? []),
+    sceneNote: extras.sceneNote?.trim() || undefined,
+    emphasis: extras.emphasis?.length ? extras.emphasis : undefined,
   })
 }
 
@@ -131,7 +181,8 @@ export async function generateCharacterImage(
 export async function refineImage(
   style: StyleLock,
   currentImage: Blob,
-  instruction: string
+  instruction: string,
+  objects: StoryObject[] = []
 ): Promise<Blob> {
   const baseImageB64 = await blobToBase64(currentImage)
   return callIllustrate({
@@ -139,6 +190,7 @@ export async function refineImage(
     style: stylePayload(style),
     baseImageB64,
     instruction,
+    objects: await objectPayload(objects),
   })
 }
 

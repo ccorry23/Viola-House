@@ -20,7 +20,6 @@ import {
 } from '@/lib/db/dexie'
 import {
   checkImageAvailability,
-  generatePageImage,
   generateReferenceSheet,
   generateCharacterImage,
   refineImage,
@@ -32,6 +31,14 @@ import { TRIM_SIZES } from '@/lib/kdp/constants'
 import type { Book, CastMember, Page, StyleLock } from '@/lib/types'
 import { cn } from '@/lib/cn'
 import { BackCoverImagePicker } from './BackCoverImagePicker'
+import { StoryObjectsPanel } from './StoryObjectsPanel'
+import {
+  checkPageObjects,
+  pageObjects,
+  paintPageWithChecks,
+  recheckPage,
+} from '@/lib/objects/client'
+import type { ObjectCheck } from '@/lib/types'
 
 export function IllustratePhase({
   book,
@@ -80,6 +87,7 @@ export function IllustratePhase({
       )}
 
       <CastPanel book={book} canGenerate={canGenerate} />
+      <StoryObjectsPanel book={book} pages={pages} canUseAI={canGenerate} />
 
       {!hasPages ? (
         <NoPagesYet onGoToPages={onGoToPages} />
@@ -115,6 +123,7 @@ export function IllustratePhase({
                 key={page.id}
                 book={book}
                 page={page}
+                pages={pages}
                 canGenerate={canGeneratePages}
                 onNoKey={() => setAvailable(false)}
               />
@@ -812,11 +821,13 @@ function Field({
 function PageCard({
   book,
   page,
+  pages,
   canGenerate,
   onNoKey,
 }: {
   book: Book
   page: Page
+  pages: Page[]
   canGenerate: boolean
   onNoKey: () => void
 }) {
@@ -828,7 +839,13 @@ function PageCard({
   // yes/no. It lives only in local state — the saved image is never touched
   // until she accepts, so a bad change can't destroy a picture she liked.
   const [candidate, setCandidate] = useState<Blob | null>(null)
+  const [candidateCheck, setCandidateCheck] = useState<ObjectCheck | undefined>()
   const candidateUrl = useBlobUrl(candidate)
+  const [status, setStatus] = useState<string | null>(null)
+  const [noteOpen, setNoteOpen] = useState(Boolean(page.sceneNote))
+  const [note, setNote] = useState(page.sceneNote ?? '')
+  const objectsHere = pageObjects(book, pages, page)
+  const check = page.objectCheck
   const [suggestOpen, setSuggestOpen] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [busy, setBusy] = useState(false)
@@ -843,43 +860,62 @@ function PageCard({
     toast.error(e instanceof Error ? e.message : 'Generation failed')
   }
 
-  // First image for a page (nothing to preserve): write it straight in.
+  // First image for a page (nothing to preserve): write it straight in. Its
+  // story objects are checked (and auto-fixed) before it's saved.
   async function generateInitial() {
     await patchPage(page.id, { imageStatus: 'generating' })
     try {
-      const freshBook = await db.books.get(book.id)
-      const blob = await generatePageImage(
-        freshBook?.style ?? book.style,
-        page.text,
-        freshBook?.cast ?? book.cast ?? []
-      )
+      const fresh = (await db.pages.get(page.id)) ?? page
+      const res = await paintPageWithChecks(book.id, fresh, { onStatus: setStatus })
       await patchPage(page.id, {
-        image: blob,
+        image: res.image,
         imageStatus: 'ready',
         imageSource: 'ai',
+        objectCheck: res.check,
       })
     } catch (e) {
       await patchPage(page.id, { imageStatus: 'error' })
       handleError(e)
+    } finally {
+      setStatus(null)
     }
   }
 
-  // Start over: a brand-new image from scratch, held for review.
-  async function startOver() {
+  // Start over (or "Fix it" after a flagged check): a brand-new image, checked,
+  // held for review. `emphasis` stresses what the last picture got wrong.
+  async function startOver(emphasis?: string[]) {
     setSuggestOpen(false)
     setBusy(true)
     try {
-      const freshBook = await db.books.get(book.id)
-      const blob = await generatePageImage(
-        freshBook?.style ?? book.style,
-        page.text,
-        freshBook?.cast ?? book.cast ?? []
-      )
-      setCandidate(blob)
+      const fresh = (await db.pages.get(page.id)) ?? page
+      // "Fix it" is one focused attempt the author reviews; "Start over" may
+      // auto-fix like a first painting does.
+      const res = await paintPageWithChecks(book.id, fresh, {
+        emphasis,
+        autoFix: emphasis?.length ? false : undefined,
+        onStatus: setStatus,
+      })
+      setCandidate(res.image)
+      setCandidateCheck(res.check)
     } catch (e) {
       handleError(e)
     } finally {
       setBusy(false)
+      setStatus(null)
+    }
+  }
+
+  async function runCheck() {
+    setBusy(true)
+    setStatus('Checking story objects…')
+    try {
+      const c = await recheckPage(book.id, page.id)
+      if (c) toast(c.status === 'pass' ? 'Story objects match ✓' : 'Some story objects don’t match', { icon: c.status === 'pass' ? '✅' : '⚠️' })
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not check this page')
+    } finally {
+      setBusy(false)
+      setStatus(null)
     }
   }
 
@@ -888,24 +924,36 @@ function PageCard({
     if (!instruction.trim() || !page.image) return
     setBusy(true)
     try {
-      const freshBook = await db.books.get(book.id)
+      const freshBook = (await db.books.get(book.id)) ?? book
       const blob = await refineImage(
-        freshBook?.style ?? book.style,
+        freshBook.style,
         page.image,
-        instruction.trim()
+        instruction.trim(),
+        objectsHere
       )
       setCandidate(blob)
+      if (objectsHere.length) {
+        setStatus('Checking story objects…')
+        try {
+          const { check: c } = await checkPageObjects(freshBook, page, blob, objectsHere)
+          setCandidateCheck(c)
+        } catch {
+          setCandidateCheck(undefined)
+        }
+      }
     } catch (e) {
       handleError(e)
     } finally {
       setBusy(false)
+      setStatus(null)
     }
   }
 
   async function acceptCandidate() {
     if (!candidate) return
-    await setPageImageWithHistory(page.id, candidate, 'ai')
+    await setPageImageWithHistory(page.id, candidate, 'ai', candidateCheck)
     setCandidate(null)
+    setCandidateCheck(undefined)
     setInstruction('')
     setSuggestOpen(false)
     toast.success(`Page ${page.index + 1} updated`)
@@ -913,6 +961,7 @@ function PageCard({
 
   function keepCurrent() {
     setCandidate(null)
+    setCandidateCheck(undefined)
     toast('Kept your current picture')
   }
 
@@ -937,6 +986,23 @@ function PageCard({
       <div className="overflow-hidden rounded-2xl border border-accent bg-surface">
         <div className="border-b border-border bg-surface-2 px-3 py-2 text-sm font-semibold">
           Page {page.index + 1} · Do you like this new one?
+          {candidateCheck && (
+            <span
+              className={cn(
+                'ml-2 text-xs font-semibold',
+                candidateCheck.status === 'pass' ? 'text-[color:var(--success,#2e7d5b)]' : 'text-[color:var(--warn)]'
+              )}
+            >
+              {candidateCheck.status === 'pass' ? '✓ Story objects match' : '⚠ Story objects still differ'}
+            </span>
+          )}
+          {candidateCheck?.status === 'flag' && (
+            <ul className="mt-1 list-disc pl-5 text-xs font-normal text-muted">
+              {candidateCheck.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-px bg-border">
           <figure className="bg-surface">
@@ -991,7 +1057,13 @@ function PageCard({
 
   // ---- Normal view ---------------------------------------------------------
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+    <div
+      id={`page-${page.index + 1}`}
+      className={cn(
+        'scroll-mt-4 overflow-hidden rounded-2xl border bg-surface',
+        hasImage && check?.status === 'flag' ? 'border-[color:var(--warn)]' : 'border-border'
+      )}
+    >
       <div
         className="relative w-full bg-surface-2"
         style={{ aspectRatio: String(aspect) }}
@@ -1005,13 +1077,24 @@ function PageCard({
           </div>
         )}
         {working && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-sm font-semibold text-white">
-            Painting…
+          <div className="absolute inset-0 flex items-center justify-center bg-black/40 px-4 text-center text-sm font-semibold text-white">
+            {status ?? 'Painting…'}
           </div>
         )}
         <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-white">
           Page {page.index + 1}
         </span>
+        {hasImage && check && !working && (
+          <span
+            className={cn(
+              'absolute bottom-2 left-2 rounded-full px-2 py-0.5 text-xs font-semibold text-white',
+              check.status === 'pass' ? 'bg-[#2e7d5b]/85' : 'bg-[#b5651d]/90'
+            )}
+            title={check.status === 'pass' ? `Checked: ${check.objects.join(', ')}` : check.issues.join('\n')}
+          >
+            {check.status === 'pass' ? '✓ Objects match' : '⚠ Objects differ'}
+          </span>
+        )}
         {hasImage && page.imageSource && (
           <span className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-white">
             {page.imageSource === 'upload' ? '🖐 Yours' : '🎨 AI'}
@@ -1020,6 +1103,76 @@ function PageCard({
       </div>
       <div className="p-3">
         <p className="line-clamp-2 text-sm text-muted">{page.text}</p>
+
+        {objectsHere.length > 0 && (
+          <p className="mt-1.5 text-xs text-muted">
+            <span className="font-semibold">Kept consistent:</span>{' '}
+            {objectsHere.map((o) => o.name).join(', ')}
+            {hasImage && !check && page.imageSource === 'ai' && (
+              <>
+                {' · '}
+                <button
+                  onClick={runCheck}
+                  disabled={!canGenerate || working}
+                  className="font-semibold text-accent underline disabled:opacity-50"
+                >
+                  Check this page
+                </button>
+              </>
+            )}
+          </p>
+        )}
+
+        {hasImage && check?.status === 'flag' && !working && (
+          <div className="mt-2 rounded-lg border border-[color:var(--warn)] bg-[color:var(--warn)]/8 px-3 py-2 text-xs">
+            <p className="font-semibold text-[color:var(--warn)]">
+              This picture doesn’t match your story objects:
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted">
+              {check.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+            <div className="mt-2 flex gap-2">
+              <button
+                onClick={() => startOver(check.issues)}
+                disabled={!canGenerate}
+                className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-accent-fg disabled:opacity-50"
+              >
+                🔧 Fix it
+              </button>
+              <button
+                onClick={() => patchPage(page.id, { objectCheck: { ...check, status: 'pass', issues: [] } })}
+                className="rounded-lg border border-border px-3 py-1.5 font-semibold hover:bg-surface-2"
+              >
+                It’s fine
+              </button>
+            </div>
+          </div>
+        )}
+
+        {noteOpen ? (
+          <div className="mt-2">
+            <label className="block text-xs font-semibold text-muted" htmlFor={`note-${page.id}`}>
+              Scene notes (optional) — used the next time this page is painted
+            </label>
+            <input
+              id={`note-${page.id}`}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              onBlur={() => note.trim() !== (page.sceneNote ?? '') && patchPage(page.id, { sceneNote: note.trim() })}
+              placeholder="e.g. Rosie inside the tube, only her head and arms showing at the exit"
+              className="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-accent"
+            />
+          </div>
+        ) : (
+          <button
+            onClick={() => setNoteOpen(true)}
+            className="mt-1.5 text-xs font-semibold text-accent underline"
+          >
+            + Scene notes (optional)
+          </button>
+        )}
 
         {hasImage ? (
           suggestOpen ? (
@@ -1076,7 +1229,7 @@ function PageCard({
                 ✏️ Suggest a change
               </button>
               <button
-                onClick={startOver}
+                onClick={() => startOver()}
                 disabled={!canGenerate || working}
                 title="Make a completely new picture for this page"
                 className="rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2 disabled:opacity-50"
@@ -1171,16 +1324,13 @@ function GenerateAll({
       for (const page of remaining) {
         await patchPage(page.id, { imageStatus: 'generating' })
         try {
-          const freshBook = await db.books.get(book.id)
-          const blob = await generatePageImage(
-            freshBook?.style ?? book.style,
-            page.text,
-            freshBook?.cast ?? book.cast ?? []
-          )
+          const fresh = (await db.pages.get(page.id)) ?? page
+          const res = await paintPageWithChecks(book.id, fresh)
           await patchPage(page.id, {
-            image: blob,
+            image: res.image,
             imageStatus: 'ready',
             imageSource: 'ai',
+            objectCheck: res.check,
           })
         } catch (e) {
           await patchPage(page.id, { imageStatus: 'error' })

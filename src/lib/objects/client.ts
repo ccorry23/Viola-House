@@ -1,0 +1,253 @@
+'use client'
+
+import { db, patchPage } from '@/lib/db/dexie'
+import { compactImage, generatePageImage } from '@/lib/images/client'
+import type { Book, ObjectCheck, Page, StoryObject } from '@/lib/types'
+import {
+  mergeScan,
+  objectsForPage,
+  scanSignature,
+  type DetectedObject,
+} from './match'
+
+class ObjectsError extends Error {
+  code?: string
+  constructor(message: string, code?: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+async function callObjects<T>(payload: unknown): Promise<T> {
+  const res = await fetch('/api/objects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ObjectsError(data.error || 'Story object request failed', data.code)
+  return data as T
+}
+
+/** The fingerprint a scan of these pages + this cover would get. */
+export function currentSignature(book: Book, pages: Page[]): string {
+  const sorted = [...pages].sort((a, b) => a.index - b.index)
+  return scanSignature(
+    sorted.map((p) => p.text),
+    book.style.characterSheet?.size ?? 0
+  )
+}
+
+/** Is the registry's page list still trustworthy for these pages? */
+export function scanIsCurrent(book: Book, pages: Page[]): boolean {
+  return book.objectScan?.signature === currentSignature(book, pages)
+}
+
+/** Objects for one page, using the book's latest registry and scan state. */
+export function pageObjects(book: Book, pages: Page[], page: Page): StoryObject[] {
+  return objectsForPage(book.objects, page, scanIsCurrent(book, pages))
+}
+
+/**
+ * Crop `box` ([ymin, xmin, ymax, xmax], 0–1000 like Gemini's boxes) out of an
+ * image, with a little padding so the object isn't clipped.
+ */
+export async function cropToBlob(source: Blob, box: number[], pad = 0.06): Promise<Blob> {
+  const bmp = await createImageBitmap(source)
+  const [y0, x0, y1, x1] = box.map((n) => Math.max(0, Math.min(1000, n)) / 1000)
+  const padX = (x1 - x0) * pad
+  const padY = (y1 - y0) * pad
+  const sx = Math.max(0, (x0 - padX) * bmp.width)
+  const sy = Math.max(0, (y0 - padY) * bmp.height)
+  const ex = Math.min(bmp.width, (x1 + padX) * bmp.width)
+  const ey = Math.min(bmp.height, (y1 + padY) * bmp.height)
+  const w = Math.max(8, Math.round(ex - sx))
+  const h = Math.max(8, Math.round(ey - sy))
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  c.getContext('2d')!.drawImage(bmp, sx, sy, ex - sx, ey - sy, 0, 0, w, h)
+  bmp.close?.()
+  const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
+  if (!out) throw new Error('Could not crop the picture')
+  return out
+}
+
+/**
+ * Scan the story (and cover) for recurring objects and fold the result into
+ * the registry. New objects that the scan located on the cover get their
+ * reference picture cropped from it automatically. Returns how many objects
+ * were newly suggested.
+ */
+export async function scanStoryObjects(bookId: string): Promise<number> {
+  const book = await db.books.get(bookId)
+  if (!book) return 0
+  const pages = (await db.pages.where('bookId').equals(bookId).toArray()).sort(
+    (a, b) => a.index - b.index
+  )
+  if (!pages.length) return 0
+  const cover = book.style.characterSheet ? await compactImage(book.style.characterSheet) : undefined
+  const { objects: found } = await callObjects<{ objects: DetectedObject[] }>({
+    mode: 'detect',
+    pages: pages.map((p) => p.text),
+    cast: (book.cast ?? []).map((c) => c.name).filter(Boolean),
+    cover,
+  })
+
+  // Auto-crop cover references before the write, so one save covers it all.
+  const crops = new Map<string, Blob>()
+  for (const d of found) {
+    if (d.onCover && d.box && book.style.characterSheet) {
+      try {
+        crops.set(d.name, await cropToBlob(book.style.characterSheet, d.box))
+      } catch {
+        // A bad box just means no automatic reference; the author can pick one.
+      }
+    }
+  }
+
+  let addedCount = 0
+  await db.transaction('rw', db.books, async () => {
+    const fresh = await db.books.get(bookId)
+    if (!fresh) return
+    const { objects, added } = mergeScan(
+      fresh.objects ?? [],
+      found,
+      fresh.dismissedObjects ?? [],
+      () => crypto.randomUUID()
+    )
+    for (const { id, detected } of added) {
+      const crop = crops.get(detected.name)
+      const o = objects.find((x) => x.id === id)
+      if (o && crop) {
+        o.image = crop
+        o.imageSource = 'cover-auto'
+      }
+    }
+    // Existing entries with no picture yet also get one if the cover shows them.
+    for (const o of objects) {
+      if (o.image) continue
+      const d = found.find((f) => f.onCover && crops.has(f.name) && [f.name, ...(f.aliases ?? [])].some((n) => n.toLowerCase() === o.name.toLowerCase()))
+      if (d) {
+        o.image = crops.get(d.name)
+        o.imageSource = 'cover-auto'
+      }
+    }
+    addedCount = added.length
+    await db.books.put({
+      ...fresh,
+      objects,
+      objectScan: { signature: currentSignature(fresh, pages), scannedAt: Date.now() },
+      updatedAt: Date.now(),
+    })
+  })
+  return addedCount
+}
+
+export interface CheckIssue {
+  object: string
+  problem: string
+  fix: string
+}
+
+/** Compare a page picture with the locked objects that belong on it. */
+export async function checkPageObjects(
+  book: Book,
+  page: Page,
+  image: Blob,
+  objects: StoryObject[]
+): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
+  const names = objects.map((o) => o.name)
+  if (!objects.length) {
+    return { check: { status: 'pass', issues: [], objects: [], checkedAt: Date.now() }, issues: [] }
+  }
+  const [cover, pageImg, objs] = await Promise.all([
+    book.style.characterSheet ? compactImage(book.style.characterSheet, 768) : undefined,
+    compactImage(image, 1024),
+    Promise.all(
+      objects.map(async (o) => ({
+        name: o.name,
+        description: o.description,
+        mustNot: o.mustNot ?? [],
+        hasImage: Boolean(o.image),
+        image: o.image ? await compactImage(o.image, 512) : undefined,
+      }))
+    ),
+  ])
+  const res = await callObjects<{ pass: boolean; issues: CheckIssue[] }>({
+    mode: 'check',
+    pageText: page.text,
+    sceneNote: page.sceneNote ?? '',
+    objects: objs,
+    cover,
+    page: pageImg,
+  })
+  return {
+    issues: res.issues,
+    check: {
+      status: res.pass ? 'pass' : 'flag',
+      issues: res.issues.map((i) => (i.object ? `${i.object}: ${i.problem}` : i.problem)),
+      objects: names,
+      checkedAt: Date.now(),
+    },
+  }
+}
+
+/** How many extra tries the automatic fix may make after a flagged check. */
+export const AUTO_FIX_TRIES = 2
+
+/**
+ * Paint a page, then check its story objects; if the check flags it and
+ * auto-fix is on, paint again with the failed rules stressed (up to
+ * AUTO_FIX_TRIES more times). Returns the best picture and its check — the
+ * first one that passes, otherwise the last attempt. A check that can't run
+ * (offline, no key) never blocks the picture.
+ */
+export async function paintPageWithChecks(
+  bookId: string,
+  page: Page,
+  opts: { emphasis?: string[]; autoFix?: boolean; onStatus?: (s: string) => void } = {}
+): Promise<{ image: Blob; check?: ObjectCheck }> {
+  const book = await db.books.get(bookId)
+  if (!book) throw new Error('Book not found')
+  const pages = await db.pages.where('bookId').equals(bookId).toArray()
+  const objects = pageObjects(book, pages, page)
+  const autoFix = opts.autoFix ?? book.autoFixObjects !== false
+  let emphasis = opts.emphasis ?? []
+  let last: { image: Blob; check?: ObjectCheck } | null = null
+  const tries = objects.length && autoFix ? 1 + AUTO_FIX_TRIES : 1
+
+  for (let attempt = 0; attempt < tries; attempt++) {
+    if (attempt > 0) opts.onStatus?.(`Fixing story objects (try ${attempt + 1} of ${tries})…`)
+    const image = await generatePageImage(book.style, page.text, book.cast ?? [], {
+      objects,
+      sceneNote: page.sceneNote,
+      emphasis,
+    })
+    if (!objects.length) return { image }
+    opts.onStatus?.('Checking story objects…')
+    try {
+      const { check, issues } = await checkPageObjects(book, page, image, objects)
+      last = { image, check }
+      if (check.status === 'pass') return last
+      emphasis = issues.map((i) => i.fix || i.problem).filter(Boolean)
+    } catch {
+      return { image }
+    }
+  }
+  return last!
+}
+
+/** Run the check on a page's current picture and save the result. */
+export async function recheckPage(bookId: string, pageId: string): Promise<ObjectCheck | undefined> {
+  const book = await db.books.get(bookId)
+  const page = await db.pages.get(pageId)
+  if (!book || !page?.image) return undefined
+  const pages = await db.pages.where('bookId').equals(bookId).toArray()
+  const objects = pageObjects(book, pages, page)
+  const { check } = await checkPageObjects(book, page, page.image, objects)
+  await patchPage(pageId, { objectCheck: check })
+  return check
+}
+
+export { ObjectsError }

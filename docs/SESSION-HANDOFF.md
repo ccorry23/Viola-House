@@ -26,6 +26,35 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Story object consistency** (Illustrate tab → *Story objects & places*;
+  `StoryObjectsPanel.tsx`, `lib/objects/{match,prompts,client}.ts`,
+  `/api/objects`). Recurring props/places (the spiral tube slide, the treehouse)
+  now get the same treatment as characters:
+  - **Auto registry:** whenever the page texts or cover change (signature in
+    `book.objectScan`), the text model scans manuscript + cover (`detect`) and
+    returns objects with a locked description, optional must-not rules, page
+    numbers, aliases and a cover bounding box. `mergeScan` folds it in without
+    overwriting reviewed entries; new ones are `suggested` (used immediately,
+    author confirms/edits/merges/deletes; deleted names go to
+    `book.dismissedObjects` so they don't come back).
+  - **Reference pictures:** auto-cropped from the cover via the box; or "Pick
+    from a picture" (drag a box on the cover/any page) or upload. Undo kept.
+  - **Prompt injection:** `objectsForPage` (name/alias match in page text + scene
+    note, or the scan's page list while current) → each page request carries the
+    locked descriptions, must-nots, baseline rules (`OBJECT_BASELINE_RULES`, plus
+    a cover rule on every page) and object pictures after cover+cast (max 10
+    refs). Refine ("Suggest a change") also carries them.
+  - **Check after painting:** `paintPageWithChecks` → `/api/objects` `check`
+    (vision) → on a flag, repaint with the failed rules stressed, up to 2 times
+    (`book.autoFixObjects`, default on). Result saved as `page.objectCheck`
+    (badge ✓/⚠ on the page, issue list, **Fix it** = one focused attempt for
+    review, **It's fine**). Old pictures get "Check this page".
+  - **Compare N pages** strip per object; per-page **Scene notes**
+    (`page.sceneNote`) go into that page's prompt.
+  - Reference pictures sent to Gemini are now compacted to JPEG ≤1024px
+    (`compactImage`) so multi-reference requests stay under Vercel's ~4.5 MB
+    body limit (cover still sent as-is).
+  - Not built: carrying the registry over to another book in a series.
 - **Keyword variant assistant** (Publish tab → listing helper → Keywords;
   `KeywordVariants.tsx`, pure logic in `lib/listing/variants.ts`). Suggests how
   shoppers might type the title that Amazon may not match — apostrophe removed

@@ -52,6 +52,47 @@ export interface CastMember {
   imageHistory?: Blob[]
 }
 
+/**
+ * A recurring prop, place, vehicle or building ("story object") that must look
+ * the same on every page — the spiral tube slide, the treehouse, the red
+ * wagon. Detected automatically from the manuscript + cover, reviewed by the
+ * author, and injected (description + rules + reference picture) into every
+ * page prompt that mentions it.
+ */
+export interface StoryObject {
+  id: string
+  /** Short name used to match pages ("spiral tube slide"). */
+  name: string
+  /** Other words the story uses for it ("slide", "the tube"). */
+  aliases?: string[]
+  kind?: 'prop' | 'place' | 'vehicle' | 'building' | 'other'
+  /** Locked visual description: shape, size, proportions, colour, material,
+   *  enclosed/open, and how characters use it. */
+  description: string
+  /** Optional "must not" rules ("child never rides on top of the tube"). */
+  mustNot?: string[]
+  /** Canonical reference picture (cropped from the cover, a page, or uploaded). */
+  image?: Blob
+  imageHistory?: Blob[]
+  /** Where the reference came from (for the UI). */
+  imageSource?: 'cover-auto' | 'crop' | 'upload'
+  /** Page numbers (0-based) the last scan found it on — only trusted while the
+   *  page texts still match `Book.objectScan.signature`. */
+  pages?: number[]
+  /** Proposed by the scan and not yet reviewed by the author. */
+  suggested?: boolean
+}
+
+/** Result of the after-generation consistency check for one page image. */
+export interface ObjectCheck {
+  status: 'pass' | 'flag'
+  /** Plain-language problems, e.g. "Slide: open slide, should be an enclosed tube". */
+  issues: string[]
+  /** Which objects were checked (names). */
+  objects: string[]
+  checkedAt: number
+}
+
 /** Amazon listing copy from the Publish tab's listing helper. Each part is
  *  saved when generated and can be edited or regenerated. */
 export interface ListingKeyword {
@@ -127,6 +168,15 @@ export interface Book {
   style: StyleLock
   /** Recurring characters with reference images, matched on every page. */
   cast?: CastMember[]
+  /** Recurring props/places kept consistent across pages (story object registry). */
+  objects?: StoryObject[]
+  /** When the registry was last auto-scanned, and for which page texts/cover. */
+  objectScan?: { signature: string; scannedAt: number }
+  /** Names of suggested objects the author deleted, so a re-scan won't re-add them. */
+  dismissedObjects?: string[]
+  /** Auto-regenerate (up to 2 times) when the object check flags a page.
+   *  Undefined = on. */
+  autoFixObjects?: boolean
   /** Snapshot of the last published version (null until first publish). */
   published: PublishedSnapshot | null
   createdAt: number
@@ -146,6 +196,10 @@ export interface Page {
   /** Whether the current image was AI-generated or uploaded by a human. */
   imageSource?: 'ai' | 'upload'
   promptUsed?: string
+  /** Optional scene composition notes added to this page's prompt. */
+  sceneNote?: string
+  /** Story-object consistency check for the current image (AI images only). */
+  objectCheck?: ObjectCheck
   updatedAt: number
 }
 

@@ -1,3 +1,9 @@
+import {
+  COVER_OBJECT_RULE,
+  objectClause,
+  type ObjectPromptInput,
+} from '@/lib/objects/match'
+
 /**
  * Prompt construction for page illustrations and the character reference sheet.
  * A single locked style descriptor + character description is applied to every
@@ -47,26 +53,56 @@ function styleClause({ descriptor, palette, characters }: StylePromptInput): str
   return bits.join(' ')
 }
 
+/** Optional extras for a page: story objects, scene notes, and fixes to stress. */
+export interface PageExtras {
+  objects?: ObjectPromptInput[]
+  /** The author's scene-composition note for this page. */
+  sceneNote?: string
+  /** On a retry: what the previous attempt got wrong, to get right this time. */
+  emphasis?: string[]
+  /** Whether the cover is the first reference image (true for every AI page). */
+  hasCover?: boolean
+}
+
 /**
  * Prompt for one page's illustration, given the page's story text and the
  * names of any character reference images supplied alongside the cover.
+ * Reference images are numbered in the order the route sends them: cover,
+ * then characters, then story objects.
  */
 export function buildPagePrompt(
   style: StylePromptInput,
   pageText: string,
-  castNames: string[] = []
+  castNames: string[] = [],
+  extras: PageExtras = {}
 ): string {
   const names = castNames.map((n) => n.trim()).filter(Boolean)
+  const hasCover = extras.hasCover !== false
+  const objects = extras.objects ?? []
+  const firstCast = hasCover ? 2 : 1
+  const firstObject = firstCast + names.length
+
   const referenceClause = names.length
-    ? `You are given reference images. The FIRST image is the book cover — match its overall art style and color palette. The remaining images are reference pictures of these recurring characters: ${names.join(
-        ', '
-      )}. Whenever one of these characters appears in the scene, draw them to look exactly like their reference picture — same face, colors, proportions, and clothing. Keep any character also shown on the cover consistent with the cover.`
+    ? `You are given reference images. ${hasCover ? 'The FIRST image is the book cover — match its overall art style and color palette. ' : ''}${
+        names.length > 1
+          ? `Images ${firstCast}–${firstCast + names.length - 1} are reference pictures of these recurring characters, in order: ${names.join(', ')}.`
+          : `Image ${firstCast} is the reference picture of the recurring character ${names[0]}.`
+      } Whenever one of these characters appears in the scene, draw them to look exactly like their reference picture — same face, colors, proportions, and clothing. Keep any character also shown on the cover consistent with the cover.`
     : 'Match the cover image provided: keep the same characters (identical faces, colors, proportions, and clothing), the same art style, and the same palette.'
+
+  const note = extras.sceneNote?.trim()
+  const fixes = (extras.emphasis ?? []).map((f) => f.trim()).filter(Boolean)
   return [
     BASE_STYLE,
     styleClause(style),
     `Illustrate this moment from the story: "${pageText.trim()}"`,
+    note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
+    objectClause(objects, firstObject),
+    hasCover ? COVER_OBJECT_RULE : '',
+    fixes.length
+      ? `IMPORTANT — a previous attempt at this page got these wrong; this time make sure: ${fixes.join(' ')}`
+      : '',
     SAFE_FRAMING,
     PAGE_TEXT_AREA,
   ]
@@ -106,13 +142,15 @@ export function buildCharacterPrompt(
  */
 export function buildRefinePrompt(
   style: StylePromptInput,
-  instruction: string
+  instruction: string,
+  objects: ObjectPromptInput[] = []
 ): string {
   return [
     BASE_STYLE,
     styleClause(style),
-    'Here is an existing illustration. Use it as the starting point and make ' +
+    'Here is an existing illustration (image 1). Use it as the starting point and make ' +
       `only this change: "${instruction.trim()}".`,
+    objectClause(objects, 2),
     'Preserve everything else exactly — the same characters (identical faces, ' +
       'colors, proportions, and clothing), the same composition, the same art ' +
       'style, and the same palette. Edit the provided image; do not redraw it ' +
