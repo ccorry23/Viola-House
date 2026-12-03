@@ -58,7 +58,8 @@ export function buildCheckPrompt(
   pageText: string,
   sceneNote: string,
   objects: CheckObjectInput[],
-  hasCover: boolean
+  hasCover: boolean,
+  characters: string[] = []
 ): string {
   let ref = hasCover ? 2 : 1
   const list = objects
@@ -70,18 +71,27 @@ export function buildCheckPrompt(
     })
     .join('\n')
   return [
-    'Check the LAST image (a newly painted picture-book page) for continuity of these story objects.',
-    hasCover ? 'Image 1 is the book cover, the first source of truth for how objects look.' : '',
-    `Locked objects:\n${list}`,
-    `Rules: ${OBJECT_BASELINE_RULES}`,
+    'Check the LAST image (a newly painted picture-book page) against the story.',
+    hasCover ? 'Image 1 is the book cover, the first source of truth for how things look.' : '',
+    objects.length ? `Locked story objects:\n${list}\nRules: ${OBJECT_BASELINE_RULES}` : '',
     `Page text: "${pageText.trim()}"` + (sceneNote.trim() ? `\nScene notes: "${sceneNote.trim()}"` : ''),
-    'Flag ONLY clear, visible mismatches a parent would notice: wrong shape or type (straight vs ' +
-      'spiral, open vs enclosed), clearly wrong size or proportions, clearly different colour or ' +
-      'material, a broken "must not" rule, or a character in the wrong position relative to the ' +
-      'object (on top instead of inside). Do not flag small differences in angle, lighting, detail, ' +
-      'or an object that is simply not in view because the page text does not need it.',
-    'Return JSON only: {"pass":true|false,"issues":[{"object":"name","problem":"short plain ' +
-      'description","fix":"what the picture must show instead"}]}. Empty issues when it passes.',
+    'CHARACTERS: every character the page text names or is clearly about' +
+      (characters.length ? ` (known characters on this page: ${characters.join(', ')})` : '') +
+      ' must be clearly visible, with their whole face inside the frame, not turned away, not ' +
+      'hidden behind something, and big enough that their expression can be read. Flag a character ' +
+      'whose face is cut off by the edge, missing, seen from behind, hidden, or too small to read. ' +
+      'If the text names no character (a scenery page), or the scene notes ask for a different view ' +
+      '(e.g. seen from behind), skip this.',
+    objects.length
+      ? 'OBJECTS: flag ONLY clear, visible mismatches a parent would notice: wrong shape or type ' +
+        '(straight vs spiral, open vs enclosed), clearly wrong size or proportions, clearly different ' +
+        'colour or material, a broken "must not" rule, or a character in the wrong position relative ' +
+        'to the object (on top instead of inside). Do not flag small differences in angle, lighting, ' +
+        'detail, or an object that is simply not in view because the page text does not need it.'
+      : '',
+    'Return JSON only: {"pass":true|false,"issues":[{"object":"the character or object name",' +
+      '"problem":"short plain description","fix":"what the picture must show instead"}]}. Empty ' +
+      'issues when it passes.',
   ]
     .filter(Boolean)
     .join('\n\n')

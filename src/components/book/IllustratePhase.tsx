@@ -907,10 +907,10 @@ function PageCard({
 
   async function runCheck() {
     setBusy(true)
-    setStatus('Checking story objects…')
+    setStatus('Checking the picture…')
     try {
       const c = await recheckPage(book.id, page.id)
-      if (c) toast(c.status === 'pass' ? 'Story objects match ✓' : 'Some story objects don’t match', { icon: c.status === 'pass' ? '✅' : '⚠️' })
+      if (c) toast(c.status === 'pass' ? 'This page looks right' : 'This page needs a fix', { icon: c.status === 'pass' ? '✅' : '⚠️' })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not check this page')
     } finally {
@@ -932,14 +932,12 @@ function PageCard({
         objectsHere
       )
       setCandidate(blob)
-      if (objectsHere.length) {
-        setStatus('Checking story objects…')
-        try {
-          const { check: c } = await checkPageObjects(freshBook, page, blob, objectsHere)
-          setCandidateCheck(c)
-        } catch {
-          setCandidateCheck(undefined)
-        }
+      setStatus('Checking the picture…')
+      try {
+        const { check: c } = await checkPageObjects(freshBook, page, blob, objectsHere)
+        setCandidateCheck(c)
+      } catch {
+        setCandidateCheck(undefined)
       }
     } catch (e) {
       handleError(e)
@@ -993,7 +991,7 @@ function PageCard({
                 candidateCheck.status === 'pass' ? 'text-[color:var(--success,#2e7d5b)]' : 'text-[color:var(--warn)]'
               )}
             >
-              {candidateCheck.status === 'pass' ? '✓ Story objects match' : '⚠ Story objects still differ'}
+              {candidateCheck.status === 'pass' ? '✓ Check passed' : '⚠ Still needs a fix'}
             </span>
           )}
           {candidateCheck?.status === 'flag' && (
@@ -1092,7 +1090,7 @@ function PageCard({
             )}
             title={check.status === 'pass' ? `Checked: ${check.objects.join(', ')}` : check.issues.join('\n')}
           >
-            {check.status === 'pass' ? '✓ Objects match' : '⚠ Objects differ'}
+            {check.status === 'pass' ? '✓ Check passed' : '⚠ Needs a fix'}
           </span>
         )}
         {hasImage && page.imageSource && (
@@ -1104,13 +1102,17 @@ function PageCard({
       <div className="p-3">
         <p className="line-clamp-2 text-sm text-muted">{page.text}</p>
 
-        {objectsHere.length > 0 && (
+        {(objectsHere.length > 0 || (hasImage && !check && page.imageSource === 'ai')) && (
           <p className="mt-1.5 text-xs text-muted">
-            <span className="font-semibold">Kept consistent:</span>{' '}
-            {objectsHere.map((o) => o.name).join(', ')}
+            {objectsHere.length > 0 && (
+              <>
+                <span className="font-semibold">Kept consistent:</span>{' '}
+                {objectsHere.map((o) => o.name).join(', ')}
+              </>
+            )}
             {hasImage && !check && page.imageSource === 'ai' && (
               <>
-                {' · '}
+                {objectsHere.length > 0 && ' · '}
                 <button
                   onClick={runCheck}
                   disabled={!canGenerate || working}
@@ -1126,7 +1128,7 @@ function PageCard({
         {hasImage && check?.status === 'flag' && !working && (
           <div className="mt-2 rounded-lg border border-[color:var(--warn)] bg-[color:var(--warn)]/8 px-3 py-2 text-xs">
             <p className="font-semibold text-[color:var(--warn)]">
-              This picture doesn’t match your story objects:
+              This picture has a problem:
             </p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted">
               {check.issues.map((i) => (
