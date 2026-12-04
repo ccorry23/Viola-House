@@ -81,7 +81,21 @@ export function buildCheckPrompt(
       'hidden behind something, and big enough that their expression can be read. Flag a character ' +
       'whose face is cut off by the edge, missing, seen from behind, hidden, or too small to read. ' +
       'If the text names no character (a scenery page), or the scene notes ask for a different view ' +
-      '(e.g. seen from behind), skip this.',
+      '(e.g. seen from behind), skip this. Also flag: a named character drawn TWICE; a character the ' +
+      'text says is there but is missing; an extra prominent person or animal the text does not call ' +
+      'for (small background figures in a crowd are fine); or a main character whose expression ' +
+      'clearly contradicts the feeling in the text (smiling on an angry or sad page).',
+    'SCENE: flag a picture that clearly contradicts the time of day, season or weather the text ' +
+      'states (daylight on a night page, sunshine on a rainy page).',
+    'WRITING: flag any readable letters, words or gibberish lettering, an artist signature or ' +
+      'watermark, a logo, brand name or trademark, or a recognisable character from another book, ' +
+      'film, show or game. Simple numbers (a jersey number, a clock) are fine.',
+    'BODIES: flag clearly wrong anatomy on the characters the reader focuses on: extra, missing or ' +
+      'merged fingers, an extra or missing arm or leg, melted or twisted body parts. Ignore hands that ' +
+      'are hidden, tiny or out of focus, and background figures.',
+    'SAFETY: flag clearly unsafe behaviour shown as normal (riding a bike or scooter without a ' +
+      'helmet, no seatbelt or car seat in a moving car, a young child alone in deep water) or ' +
+      'frightening, violent imagery.',
     objects.length
       ? 'OBJECTS: flag ONLY clear, visible mismatches a parent would notice: wrong shape or type ' +
         '(straight vs spiral, open vs enclosed), clearly wrong size or proportions, clearly different ' +
@@ -89,9 +103,10 @@ export function buildCheckPrompt(
         'to the object (on top instead of inside). Do not flag small differences in angle, lighting, ' +
         'detail, or an object that is simply not in view because the page text does not need it.'
       : '',
-    'Return JSON only: {"pass":true|false,"issues":[{"object":"the character or object name",' +
-      '"problem":"short plain description","fix":"what the picture must show instead"}]}. Empty ' +
-      'issues when it passes.',
+    'Flag ONLY clear problems a parent would notice; when unsure, let it pass.',
+    'Return JSON only: {"pass":true|false,"issues":[{"object":"the character or object name, or ' +
+      'Writing, Hands, Scene or Safety","problem":"short plain description","fix":"what the picture ' +
+      'must show instead"}]}. Empty issues when it passes.',
   ]
     .filter(Boolean)
     .join('\n\n')
