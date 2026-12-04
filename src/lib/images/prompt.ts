@@ -40,7 +40,34 @@ const CHARACTER_FRAMING =
   'their whole head and face inside the frame (never cropped by an edge, cut off at the eyes, or ' +
   'hidden behind an object or another character), facing the viewer or in three-quarter view (not ' +
   'from behind), and large enough that their facial expression reads at a glance. Show the feeling ' +
-  'the text describes clearly on their face and in their body language. (Scene composition notes, if any, take priority.)'
+  'the text describes clearly on their face and in their body language, and make it MATCH the text: ' +
+  'an angry or sad moment shows an angry or sad face, never a smile. (Scene composition notes, if any, ' +
+  'take priority.)'
+
+// Rules every picture in a children's book should follow — the common ways AI
+// art goes wrong that parents notice, plus anything that could get a book
+// rejected (trademarks). The after-painting check looks for the same things.
+const NO_STRAY_MARKS =
+  'Absolutely no writing anywhere in the picture: no letters, words or gibberish lettering on signs, ' +
+  'shirts, books, screens or packaging (leave them blank or use simple shapes); no artist signature, ' +
+  'watermark or stamp; no logos, brand names or trademarks; and no characters from other books, ' +
+  'films, TV shows or games.'
+const ANATOMY =
+  'Draw bodies correctly: every hand has exactly four fingers and a thumb (five digits), no extra, ' +
+  'missing or merged fingers; two arms and two legs per person; no extra or missing limbs; natural, ' +
+  'comfortable poses with no melted or twisted body parts.'
+const SAFE_BEHAVIOUR =
+  'Model safe behaviour for young readers: helmets on bikes and scooters, car seats or seatbelts in ' +
+  'cars, a grown-up nearby around water, roads or heights. Nothing frightening, violent or unsafe ' +
+  'shown as normal or fun.'
+
+// Page-only: the scene must agree with the text in who is there and when.
+const SCENE_MATCHES_TEXT =
+  'Show exactly the characters this moment needs: every character the text says is present is in ' +
+  'the picture (someone only remembered or missed is not), each named character appears exactly ONCE (never two copies of the same character), and ' +
+  'no extra prominent people or animals the text does not call for (small background figures are fine ' +
+  'when the setting needs them, like a crowd at a game). Match the time of day, season and weather the ' +
+  'text states or clearly implies: night is dark, a rainy day is wet and grey, winter is cold.'
 
 // Interior pages carry story text over the bottom of the page (on a soft scrim),
 // so keep the lower strip calm and free of anything the reader must see.
@@ -108,11 +135,15 @@ export function buildPagePrompt(
     note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
     CHARACTER_FRAMING,
+    SCENE_MATCHES_TEXT,
     objectClause(objects, firstObject),
     hasCover ? COVER_OBJECT_RULE : '',
     fixes.length
       ? `IMPORTANT — a previous attempt at this page got these wrong; this time make sure: ${fixes.join(' ')}`
       : '',
+    NO_STRAY_MARKS,
+    ANATOMY,
+    SAFE_BEHAVIOUR,
     SAFE_FRAMING,
     PAGE_TEXT_AREA,
   ]
@@ -139,6 +170,8 @@ export function buildCharacterPrompt(
       'the whole body visible — this is a reference sheet for keeping the ' +
       'character consistent across the book.',
     'If a cover image is provided, match its art style and palette exactly.',
+    NO_STRAY_MARKS,
+    ANATOMY,
   ]
     .filter(Boolean)
     .join(' ')
@@ -183,6 +216,9 @@ export function buildReferencePrompt(style: StylePromptInput): string {
       'scene featuring the main character(s) prominently and capturing the story\'s ' +
       'mood, clearly and consistently designed so the same characters and style can ' +
       'be carried across every page of the book.',
+    'No artist signature, watermark, logos, brand names or characters from other books, films or games.',
+    ANATOMY,
+    SAFE_BEHAVIOUR,
     SAFE_FRAMING,
     COVER_SAFE_TEXT,
   ]

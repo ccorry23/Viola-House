@@ -26,6 +26,17 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Picture quality rules (1–6)** in `lib/images/prompt.ts` and the check in
+  `lib/objects/prompts.ts`: no stray writing/signatures/watermarks/logos/brands
+  or other franchises' characters (`NO_STRAY_MARKS`); correct anatomy, five
+  digits per hand (`ANATOMY`); the right cast — everyone the text says is
+  present, each named character exactly once, no extra prominent figures — and
+  the time of day/season/weather the text states (`SCENE_MATCHES_TEXT`); the
+  expression must MATCH the feeling (in `CHARACTER_FRAMING`); safe behaviour
+  (`SAFE_BEHAVIOUR`). Pages get all of them; the cover gets anatomy, safety and
+  no-logos; character portraits get anatomy and no-writing; "Suggest a change"
+  is left alone. The after-painting check flags the same things (only clear
+  problems; "when unsure, let it pass") and auto-fix/Fix it handle them.
 - **Characters must be visible, faces readable**: every page prompt now has a
   `CHARACTER_FRAMING` rule (whole head/face in frame, not from behind or hidden,
   expression readable, show the feeling; scene notes take priority). The
