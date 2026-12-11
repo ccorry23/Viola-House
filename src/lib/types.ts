@@ -83,6 +83,39 @@ export interface StoryObject {
   suggested?: boolean
 }
 
+/** One stretch of the story that happens in one place and time. */
+export interface StoryScene {
+  id: string
+  /** Where it happens, specifically: "the family kitchen at home". */
+  setting: string
+  /** Time of day / weather if it matters: "evening", "rainy afternoon". */
+  time?: string
+  /** Who is there. */
+  characters?: string[]
+  /** One line on what happens in this scene. */
+  summary?: string
+  /** 0-based page indexes in this scene, in order. */
+  pages: number[]
+}
+
+/**
+ * The story's flow: which scene each page belongs to and what each page's
+ * picture should show, read from the WHOLE story in order. Page text alone can
+ * be misleading ("Max told Dad about the slide" happens at home, not at the
+ * park); the flow carries the setting forward until the story really moves.
+ */
+export interface StoryFlow {
+  /** Page texts + cover the flow was read from (see scanSignature). */
+  signature: string
+  scannedAt: number
+  scenes: StoryScene[]
+  /** Per page (by index): what the picture should show, and which story
+   *  objects are physically in it (by registry name). */
+  pages: { shows: string; objects: string[] }[]
+  /** The author adjusted scenes; an automatic re-read won't overwrite it. */
+  edited?: boolean
+}
+
 /** Result of the after-generation consistency check for one page image. */
 export interface ObjectCheck {
   status: 'pass' | 'flag'
@@ -172,6 +205,8 @@ export interface Book {
   objects?: StoryObject[]
   /** When the registry was last auto-scanned, and for which page texts/cover. */
   objectScan?: { signature: string; scannedAt: number }
+  /** Where and when each page happens, read from the whole story. */
+  storyFlow?: StoryFlow
   /** Names of suggested objects the author deleted, so a re-scan won't re-add them. */
   dismissedObjects?: string[]
   /** Auto-regenerate (up to 2 times) when the object check flags a page.

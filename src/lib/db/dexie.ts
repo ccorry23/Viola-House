@@ -1,7 +1,7 @@
 'use client'
 
 import Dexie, { type EntityTable } from 'dexie'
-import type { Book, CastMember, ListingCopy, ObjectCheck, Page, StoryObject } from '../types'
+import type { Book, CastMember, ListingCopy, ObjectCheck, Page, StoryObject, StoryScene } from '../types'
 
 /**
  * Local-first store. This IndexedDB database is the app's source of truth and
@@ -371,5 +371,56 @@ export async function mergeStoryObjects(
       suggested: false,
     }
     return objs.filter((o) => o.id !== dropId).map((o) => (o.id === keepId ? merged : o))
+  })
+}
+
+// ---- Story flow (scenes) -----------------------------------------------------
+
+async function mutateFlow(
+  bookId: string,
+  fn: (scenes: StoryScene[]) => StoryScene[]
+): Promise<void> {
+  await db.transaction('rw', db.books, async () => {
+    const b = await db.books.get(bookId)
+    if (!b?.storyFlow) return
+    const scenes = fn(b.storyFlow.scenes.map((sc) => ({ ...sc, pages: [...sc.pages] })))
+      .filter((sc) => sc.pages.length > 0)
+      .map((sc) => ({ ...sc, pages: [...sc.pages].sort((a, c) => a - c) }))
+      .sort((a, c) => a.pages[0] - c.pages[0])
+    await db.books.put({
+      ...b,
+      storyFlow: { ...b.storyFlow, scenes, edited: true },
+      updatedAt: Date.now(),
+    })
+  })
+}
+
+/** Edit a scene's setting / time (marks the flow as author-edited). */
+export async function patchStoryScene(
+  bookId: string,
+  sceneId: string,
+  patch: Partial<Pick<StoryScene, 'setting' | 'time'>>
+): Promise<void> {
+  await mutateFlow(bookId, (scenes) => scenes.map((sc) => (sc.id === sceneId ? { ...sc, ...patch } : sc)))
+}
+
+/**
+ * Put a page in another scene, or (sceneId 'new') start a new scene at that
+ * page — the next pages of its old scene move with it, so "home starts here"
+ * is one click.
+ */
+export async function movePageToScene(bookId: string, pageIndex: number, sceneId: string): Promise<void> {
+  await mutateFlow(bookId, (scenes) => {
+    const from = scenes.find((sc) => sc.pages.includes(pageIndex))
+    if (sceneId === 'new') {
+      if (!from) return scenes
+      const moving = from.pages.filter((p) => p >= pageIndex)
+      from.pages = from.pages.filter((p) => p < pageIndex)
+      return [...scenes, { id: crypto.randomUUID(), setting: '', pages: moving }]
+    }
+    for (const sc of scenes) sc.pages = sc.pages.filter((p) => p !== pageIndex)
+    const to = scenes.find((sc) => sc.id === sceneId)
+    if (to) to.pages.push(pageIndex)
+    return scenes
   })
 }

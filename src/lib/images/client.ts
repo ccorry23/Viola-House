@@ -1,6 +1,7 @@
 'use client'
 
 import type { CastMember, StoryObject, StyleLock } from '@/lib/types'
+import type { StoryContext } from '@/lib/objects/flow'
 
 export async function blobToBase64(blob: Blob): Promise<string> {
   const buf = await blob.arrayBuffer()
@@ -127,6 +128,9 @@ export async function generatePageImage(
     objects?: StoryObject[]
     sceneNote?: string
     emphasis?: string[]
+    story?: StoryContext
+    /** The previous page's picture, when it's in the same scene. */
+    previousImage?: Blob
   } = {}
 ): Promise<Blob> {
   const referenceImageB64 = style.characterSheet
@@ -149,6 +153,11 @@ export async function generatePageImage(
     objects: await objectPayload(extras.objects ?? []),
     sceneNote: extras.sceneNote?.trim() || undefined,
     emphasis: extras.emphasis?.length ? extras.emphasis : undefined,
+    story: extras.story,
+    previousPage:
+      extras.previousImage && extras.story?.previousSameScene
+        ? await compactImage(extras.previousImage, 768)
+        : undefined,
   })
 }
 

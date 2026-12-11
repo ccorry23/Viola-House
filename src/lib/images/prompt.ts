@@ -3,6 +3,7 @@ import {
   objectClause,
   type ObjectPromptInput,
 } from '@/lib/objects/match'
+import { storyContextClause, type StoryContext } from '@/lib/objects/flow'
 
 /**
  * Prompt construction for page illustrations and the character reference sheet.
@@ -98,7 +99,17 @@ export interface PageExtras {
   emphasis?: string[]
   /** Whether the cover is the first reference image (true for every AI page). */
   hasCover?: boolean
+  /** Where this page sits in the story (scene, setting, what to show). */
+  story?: StoryContext
+  /** The previous page of the same scene is sent as a reference picture. */
+  hasPreviousPage?: boolean
 }
+
+// The cover sets the look, not the location: without this the model copies
+// the cover's background (the park) onto pages set somewhere else.
+const COVER_STYLE_ONLY =
+  'Use the cover ONLY for the art style, colour palette and how the characters look \u2014 do not copy ' +
+  'its background or setting unless this page happens in that same place.'
 
 /**
  * Prompt for one page's illustration, given the page's story text and the
@@ -116,7 +127,8 @@ export function buildPagePrompt(
   const hasCover = extras.hasCover !== false
   const objects = extras.objects ?? []
   const firstCast = hasCover ? 2 : 1
-  const firstObject = firstCast + names.length
+  const previousRef = extras.hasPreviousPage ? firstCast + names.length : undefined
+  const firstObject = firstCast + names.length + (extras.hasPreviousPage ? 1 : 0)
 
   const referenceClause = names.length
     ? `You are given reference images. ${hasCover ? 'The FIRST image is the book cover — match its overall art style and color palette. ' : ''}${
@@ -125,6 +137,7 @@ export function buildPagePrompt(
           : `Image ${firstCast} is the reference picture of the recurring character ${names[0]}.`
       } Whenever one of these characters appears in the scene, draw them to look exactly like their reference picture — same face, colors, proportions, and clothing. Keep any character also shown on the cover consistent with the cover.`
     : 'Match the cover image provided: keep the same characters (identical faces, colors, proportions, and clothing), the same art style, and the same palette.'
+  const story = extras.story ? storyContextClause(extras.story, previousRef) : ''
 
   const note = extras.sceneNote?.trim()
   const fixes = (extras.emphasis ?? []).map((f) => f.trim()).filter(Boolean)
@@ -132,8 +145,10 @@ export function buildPagePrompt(
     BASE_STYLE,
     styleClause(style),
     `Illustrate this moment from the story: "${pageText.trim()}"`,
+    story,
     note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
+    hasCover ? COVER_STYLE_ONLY : '',
     CHARACTER_FRAMING,
     SCENE_MATCHES_TEXT,
     objectClause(objects, firstObject),

@@ -1,0 +1,133 @@
+/**
+ * Story flow helpers (pure, shared by client and server): which scene a page
+ * is in, the "story so far" paragraph injected into its prompt, and which
+ * story objects are physically on it. The flow comes from one read of the
+ * whole story, so a page whose text alone is ambiguous still knows it's at
+ * home, not back at the park.
+ */
+
+import type { StoryFlow, StoryObject, StoryScene } from '@/lib/types'
+import { mentions, objectsForPage } from './match'
+
+/** Can this flow be used for these pages? It must cover exactly these pages,
+ *  and either match the current text or have been hand-edited by the author
+ *  (their scene choices still apply after small text edits). */
+export function flowUsable(flow: StoryFlow | undefined, pageCount: number, signature: string): flow is StoryFlow {
+  if (!flow || flow.pages.length !== pageCount) return false
+  return flow.signature === signature || Boolean(flow.edited)
+}
+
+export function sceneOf(flow: StoryFlow, pageIndex: number): { scene: StoryScene; number: number } | null {
+  const i = flow.scenes.findIndex((s) => s.pages.includes(pageIndex))
+  return i < 0 ? null : { scene: flow.scenes[i], number: i + 1 }
+}
+
+const range = (pages: number[]) => {
+  const a = Math.min(...pages) + 1
+  const b = Math.max(...pages) + 1
+  return a === b ? `page ${a}` : `pages ${a}–${b}`
+}
+
+export function sceneLabel(scene: StoryScene): string {
+  return [scene.setting, scene.time].map((x) => x?.trim()).filter(Boolean).join(', ')
+}
+
+/** Everything a page prompt needs to know about where this page sits in the story. */
+export interface StoryContext {
+  sceneNumber: number
+  sceneCount: number
+  pagesLabel: string
+  setting: string
+  time?: string
+  characters: string[]
+  shows?: string
+  previousShows?: string
+  /** True when the previous page is in the same scene (its picture can be sent). */
+  previousSameScene: boolean
+  /** Other places in the book this page must NOT drift to. */
+  elsewhere: string[]
+}
+
+export function storyContext(flow: StoryFlow, pageIndex: number): StoryContext | null {
+  const here = sceneOf(flow, pageIndex)
+  if (!here) return null
+  const prev = pageIndex > 0 ? sceneOf(flow, pageIndex - 1) : null
+  const elsewhere = [
+    ...new Set(
+      flow.scenes
+        .filter((s) => s.id !== here.scene.id && s.setting.trim() && s.setting.trim() !== here.scene.setting.trim())
+        .map((s) => s.setting.trim())
+    ),
+  ]
+  return {
+    sceneNumber: here.number,
+    sceneCount: flow.scenes.length,
+    pagesLabel: range(here.scene.pages),
+    setting: here.scene.setting.trim(),
+    time: here.scene.time?.trim() || undefined,
+    characters: (here.scene.characters ?? []).map((c) => c.trim()).filter(Boolean),
+    shows: flow.pages[pageIndex]?.shows?.trim() || undefined,
+    previousShows: prev ? flow.pages[pageIndex - 1]?.shows?.trim() || undefined : undefined,
+    previousSameScene: Boolean(prev && prev.scene.id === here.scene.id),
+    elsewhere,
+  }
+}
+
+/**
+ * The paragraph injected into the page prompt. `previousImageRef` is the
+ * 1-based position of the previous page's picture among the reference images,
+ * when it was sent.
+ */
+export function storyContextClause(ctx: StoryContext, previousImageRef?: number): string {
+  const where = [ctx.setting, ctx.time].filter(Boolean).join(', ')
+  const bits = [
+    `STORY FLOW — this page is in scene ${ctx.sceneNumber} of ${ctx.sceneCount} (${ctx.pagesLabel}): ${where}.`,
+    `Paint THIS setting; the page text may not repeat where it is, so keep the setting of this scene.`,
+  ]
+  if (ctx.characters.length) bits.push(`Characters present in this scene: ${ctx.characters.join(', ')}.`)
+  if (ctx.previousShows) {
+    bits.push(
+      ctx.previousSameScene
+        ? `The previous page showed: ${ctx.previousShows} This page continues that same moment and place.`
+        : `The previous page (a different scene) showed: ${ctx.previousShows}`
+    )
+  }
+  if (ctx.shows) bits.push(`This page's picture should show: ${ctx.shows}`)
+  if (previousImageRef) {
+    bits.push(
+      `Image ${previousImageRef} is the PREVIOUS page of this same scene: continue from it — the same ` +
+        'place, room, lighting, time of day and the same clothes — changing the moment and the ' +
+        'characters’ actions, not the setting. Do not copy its exact composition.'
+    )
+  }
+  if (ctx.elsewhere.length) {
+    bits.push(
+      `Do NOT show these other places from elsewhere in the book: ${ctx.elsewhere.join('; ')} ` +
+        '(a place that is only talked about or remembered stays out of the picture).'
+    )
+  }
+  return bits.join(' ')
+}
+
+/**
+ * Story objects for a page. With a usable flow, the flow decides what's
+ * physically in the picture (so "Max told Dad about the slide" at home does
+ * NOT put the slide in the kitchen); the author's scene note can still add an
+ * object by naming it. Without a flow, fall back to text matching.
+ */
+export function objectsForFlowPage(
+  objects: StoryObject[] | undefined,
+  flow: StoryFlow | null,
+  page: { index: number; text: string; sceneNote?: string },
+  scanValid: boolean
+): StoryObject[] {
+  if (!flow) return objectsForPage(objects, page, scanValid)
+  const listed = new Set((flow.pages[page.index]?.objects ?? []).map((n) => n.toLowerCase().trim()))
+  const note = page.sceneNote ?? ''
+  return (objects ?? []).filter((o) => {
+    if (!o.name.trim()) return false
+    const names = [o.name, ...(o.aliases ?? [])]
+    if (names.some((n) => listed.has(n.toLowerCase().trim()))) return true
+    return note.trim() !== '' && names.some((n) => mentions(note, n))
+  })
+}

@@ -59,7 +59,8 @@ export function buildCheckPrompt(
   sceneNote: string,
   objects: CheckObjectInput[],
   hasCover: boolean,
-  characters: string[] = []
+  characters: string[] = [],
+  setting = ''
 ): string {
   let ref = hasCover ? 2 : 1
   const list = objects
@@ -86,7 +87,11 @@ export function buildCheckPrompt(
       'for (small background figures in a crowd are fine); or a main character whose expression ' +
       'clearly contradicts the feeling in the text (smiling on an angry or sad page).',
     'SCENE: flag a picture that clearly contradicts the time of day, season or weather the text ' +
-      'states (daylight on a night page, sunshine on a rainy page).',
+      'states (daylight on a night page, sunshine on a rainy page).' +
+      (setting
+        ? ` This page happens in: ${setting}. Flag a picture clearly set somewhere else (for example ` +
+          'outdoors at the park when the scene is at home), even if the text mentions that other place.'
+        : ''),
     'WRITING: flag any readable letters, words or gibberish lettering, an artist signature or ' +
       'watermark, a logo, brand name or trademark, or a recognisable character from another book, ' +
       'film, show or game. Simple numbers (a jersey number, a clock) are fine.',
@@ -107,6 +112,40 @@ export function buildCheckPrompt(
     'Return JSON only: {"pass":true|false,"issues":[{"object":"the character or object name, or ' +
       'Writing, Hands, Scene or Safety","problem":"short plain description","fix":"what the picture ' +
       'must show instead"}]}. Empty issues when it passes.',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/**
+ * Read the whole story in order and work out where and when every page
+ * happens, carrying the setting forward until the story really moves.
+ */
+export function buildFlowPrompt(pages: string[], cast: string[], objects: string[]): string {
+  const numbered = pages.map((t, i) => `Page ${i}: ${t.trim()}`).join('\n')
+  return [
+    'You are planning the illustrations of a picture book. Read the WHOLE story in order and track ' +
+      'where and when every page happens, so the pictures follow the story instead of jumping around.',
+    'A page often does not say where it is. Carry the setting forward from the earlier pages until the ' +
+      'text clearly moves somewhere else ("when they got home", "that night", "the next morning at ' +
+      'school"). Talking about, remembering, missing or planning a place does NOT move the scene there: ' +
+      '"Max told Dad about the slide" happens wherever Max and Dad are, not at the slide.',
+    'Group consecutive pages that share one place and time into scenes. If the story later really goes ' +
+      'back to an earlier place, that is a new scene with the same setting.',
+    'For each scene give: setting (a specific, drawable place, e.g. "the family kitchen at home", "the ' +
+      'park playground"), time (time of day, and weather or season if the story gives it), characters ' +
+      'present, and a one-line summary.',
+    'For each page give: the scene index, "shows" — one or two sentences describing exactly what ' +
+      'this page’s picture should show (who, doing what, where, their feeling), consistent with the ' +
+      'scene and the pages before it — and "objects": which of these story objects are physically ' +
+      'visible in that picture (not merely mentioned or remembered): ' +
+      (objects.length ? objects.join(', ') : '(none listed — return [])') +
+      '.',
+    cast.length ? `Known characters: ${cast.join(', ')}.` : '',
+    'Return JSON only: {"scenes":[{"setting":"...","time":"...","characters":["..."],"summary":"..."}],' +
+      '"pages":[{"scene":0,"shows":"...","objects":["..."]}]} — exactly one entry in "pages" per ' +
+      `page, in order (${pages.length} pages).`,
+    `The story, page by page:\n${numbered}`,
   ]
     .filter(Boolean)
     .join('\n\n')

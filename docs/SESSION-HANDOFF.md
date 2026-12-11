@@ -26,6 +26,23 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Story flow — pictures follow the story** (Illustrate tab → *Story flow*;
+  `StoryFlowPanel.tsx`, `lib/objects/flow.ts`, `/api/objects` `flow`). Pages
+  used to be painted from their own text only, so "Max told Dad about the
+  slide" (at home) put Max back at the park. Now, right after the object scan
+  (`scanStory`), the text model reads the WHOLE story in order and returns
+  scenes (setting, time, characters, summary, pages) plus, per page, what the
+  picture should show and which story objects are physically in it
+  (`book.storyFlow`). Each page prompt gets a STORY FLOW paragraph (scene N of
+  M, setting/time, who's there, previous page, what to show, "do NOT show"
+  the book's other places), the previous page's picture as a reference when
+  it's the same scene (same room/light/clothes), and "use the cover ONLY for
+  style/characters, not its background". With a flow, objects come from the
+  flow (mentioned-only objects stay out); the check also flags a picture set
+  in the wrong place. Author can edit a scene's place/time, move a page to
+  another scene, or start a new scene at a page ("Wrong place?" on each page
+  card); an edited flow (`edited: true`) is never overwritten automatically,
+  only by "Read the story flow again".
 - **Picture quality rules (1–6)** in `lib/images/prompt.ts` and the check in
   `lib/objects/prompts.ts`: no stray writing/signatures/watermarks/logos/brands
   or other franchises' characters (`NO_STRAY_MARKS`); correct anatomy, five
