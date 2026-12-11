@@ -11,6 +11,7 @@ import {
   buildCharacterPrompt,
 } from '@/lib/images/prompt'
 import { normalizeToPng } from '@/lib/images/process'
+import type { StoryContext } from '@/lib/objects/flow'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -53,6 +54,10 @@ interface Body {
   sceneNote?: string
   /** For 'page': fixes to stress after a failed consistency check. */
   emphasis?: string[]
+  /** For 'page': where this page sits in the story flow. */
+  story?: StoryContext
+  /** For 'page': the previous page of the same scene, as a reference. */
+  previousPage?: { b64: string; mime?: string }
 }
 
 /** Never send more reference pictures than the model handles well. */
@@ -102,7 +107,15 @@ export async function POST(req: NextRequest) {
   )
   // Story objects: every one gets its locked description; reference pictures
   // only while there is room after the cover and the characters.
-  let room = MAX_REFS - (body.mode === 'refine' ? 1 : (body.referenceImageB64 ? 1 : 0) + cast.length)
+  const previousPage =
+    body.mode === 'page' && body.previousPage?.b64 && body.story?.previousSameScene
+      ? body.previousPage
+      : undefined
+  let room =
+    MAX_REFS -
+    (body.mode === 'refine'
+      ? 1
+      : (body.referenceImageB64 ? 1 : 0) + cast.length + (previousPage ? 1 : 0))
   const objects = (body.objects ?? [])
     .filter((o) => o?.name?.trim())
     .slice(0, 8)
@@ -134,6 +147,8 @@ export async function POST(req: NextRequest) {
               sceneNote: body.sceneNote,
               emphasis: body.emphasis,
               hasCover: Boolean(body.referenceImageB64),
+              story: body.story,
+              hasPreviousPage: Boolean(previousPage),
             })
 
   // Assemble the reference images per mode. The cover always goes first so the
@@ -146,6 +161,7 @@ export async function POST(req: NextRequest) {
   if (body.mode === 'page') {
     if (body.referenceImageB64) referenceImages.push({ b64: body.referenceImageB64 })
     for (const c of cast) referenceImages.push({ b64: c.imageB64, mime: c.mime })
+    if (previousPage) referenceImages.push({ b64: previousPage.b64, mime: previousPage.mime })
     referenceImages.push(...objectImages)
   } else if (body.mode === 'refine') {
     if (body.baseImageB64) referenceImages.push({ b64: body.baseImageB64 })

@@ -13,7 +13,7 @@ import {
 } from '@/lib/db/dexie'
 import { useBlobUrl } from '@/lib/hooks/useBlobUrl'
 import { objectsForPage } from '@/lib/objects/match'
-import { cropToBlob, scanIsCurrent, scanStoryObjects } from '@/lib/objects/client'
+import { cropToBlob, scanIsCurrent, scanStory } from '@/lib/objects/client'
 import { TRIM_SIZES } from '@/lib/kdp/constants'
 import type { Book, Page, StoryObject } from '@/lib/types'
 import { cn } from '@/lib/cn'
@@ -46,7 +46,7 @@ export function StoryObjectsPanel({
     inFlight.current = true
     setScanning(true)
     try {
-      const added = await scanStoryObjects(book.id)
+      const added = await scanStory(book.id)
       if (manual || added > 0) {
         toast.success(
           added > 0

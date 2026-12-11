@@ -2,11 +2,18 @@
 
 import { db, patchPage } from '@/lib/db/dexie'
 import { compactImage, generatePageImage } from '@/lib/images/client'
-import type { Book, ObjectCheck, Page, StoryObject } from '@/lib/types'
+import type { Book, ObjectCheck, Page, StoryFlow, StoryObject } from '@/lib/types'
+import {
+  flowUsable,
+  objectsForFlowPage,
+  sceneLabel,
+  sceneOf,
+  storyContext,
+  type StoryContext,
+} from './flow'
 import {
   mentions,
   mergeScan,
-  objectsForPage,
   scanSignature,
   type DetectedObject,
 } from './match'
@@ -44,9 +51,27 @@ export function scanIsCurrent(book: Book, pages: Page[]): boolean {
   return book.objectScan?.signature === currentSignature(book, pages)
 }
 
-/** Objects for one page, using the book's latest registry and scan state. */
+/** The book's story flow, if it fits these pages (see flowUsable). */
+export function bookFlow(book: Book, pages: Page[]): StoryFlow | null {
+  return flowUsable(book.storyFlow, pages.length, currentSignature(book, pages)) ? book.storyFlow! : null
+}
+
+/** Objects for one page, using the book's latest registry, flow and scan state. */
 export function pageObjects(book: Book, pages: Page[], page: Page): StoryObject[] {
-  return objectsForPage(book.objects, page, scanIsCurrent(book, pages))
+  return objectsForFlowPage(book.objects, bookFlow(book, pages), page, scanIsCurrent(book, pages))
+}
+
+/** Where this page sits in the story (scene, setting, what to show), if known. */
+export function pageStory(book: Book, pages: Page[], page: Page): StoryContext | undefined {
+  const flow = bookFlow(book, pages)
+  return (flow && storyContext(flow, page.index)) || undefined
+}
+
+/** "the family kitchen at home, evening" for the page's scene, if known. */
+export function pageSetting(book: Book, pages: Page[], page: Page): string {
+  const flow = bookFlow(book, pages)
+  const here = flow && sceneOf(flow, page.index)
+  return here ? sceneLabel(here.scene) : ''
 }
 
 /**
@@ -145,6 +170,57 @@ export async function scanStoryObjects(bookId: string): Promise<number> {
   return addedCount
 }
 
+/**
+ * Read the whole story's flow (scenes, what each page shows, which objects are
+ * physically on it) and save it. An author-edited flow is only replaced when
+ * `force` is set (the "Re-read story flow" button).
+ */
+export async function scanStoryFlow(bookId: string, force = false): Promise<boolean> {
+  const book = await db.books.get(bookId)
+  if (!book) return false
+  if (book.storyFlow?.edited && !force) return false
+  const pages = (await db.pages.where('bookId').equals(bookId).toArray()).sort(
+    (a, b) => a.index - b.index
+  )
+  if (!pages.length) return false
+  const res = await callObjects<{
+    scenes: { setting: string; time: string; characters: string[]; summary: string; pages: number[] }[]
+    pages: { shows: string; objects: string[] }[]
+  }>({
+    mode: 'flow',
+    pages: pages.map((p) => p.text),
+    cast: (book.cast ?? []).map((c) => c.name).filter(Boolean),
+    objects: (book.objects ?? []).map((o) => o.name).filter(Boolean),
+  })
+  const flow: StoryFlow = {
+    signature: currentSignature(book, pages),
+    scannedAt: Date.now(),
+    scenes: res.scenes.map((sc) => ({
+      id: crypto.randomUUID(),
+      setting: sc.setting,
+      time: sc.time || undefined,
+      characters: sc.characters,
+      summary: sc.summary || undefined,
+      pages: sc.pages,
+    })),
+    pages: res.pages,
+  }
+  await db.transaction('rw', db.books, async () => {
+    const fresh = await db.books.get(bookId)
+    if (!fresh) return
+    if (fresh.storyFlow?.edited && !force) return
+    await db.books.put({ ...fresh, storyFlow: flow, updatedAt: Date.now() })
+  })
+  return true
+}
+
+/** Objects first (so the flow can say which are on each page), then the flow. */
+export async function scanStory(bookId: string, opts: { forceFlow?: boolean } = {}): Promise<number> {
+  const added = await scanStoryObjects(bookId)
+  await scanStoryFlow(bookId, opts.forceFlow)
+  return added
+}
+
 export interface CheckIssue {
   object: string
   problem: string
@@ -167,7 +243,8 @@ export async function checkPageObjects(
   book: Book,
   page: Page,
   image: Blob,
-  objects: StoryObject[]
+  objects: StoryObject[],
+  setting = ''
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
   const characters = pageCharacters(book, page)
   const names = [...characters, ...objects.map((o) => o.name)]
@@ -188,6 +265,7 @@ export async function checkPageObjects(
     mode: 'check',
     pageText: page.text,
     characters,
+    setting,
     sceneNote: page.sceneNote ?? '',
     objects: objs,
     cover,
@@ -223,6 +301,13 @@ export async function paintPageWithChecks(
   if (!book) throw new Error('Book not found')
   const pages = await db.pages.where('bookId').equals(bookId).toArray()
   const objects = pageObjects(book, pages, page)
+  const story = pageStory(book, pages, page)
+  const setting = pageSetting(book, pages, page)
+  // The previous page's picture keeps a scene continuous (same room, light,
+  // clothes) — only when it's in the same scene and already painted.
+  const previousImage = story?.previousSameScene
+    ? pages.find((p) => p.index === page.index - 1)?.image
+    : undefined
   const autoFix = opts.autoFix ?? book.autoFixObjects !== false
   let emphasis = opts.emphasis ?? []
   let last: { image: Blob; check?: ObjectCheck } | null = null
@@ -234,10 +319,12 @@ export async function paintPageWithChecks(
       objects,
       sceneNote: page.sceneNote,
       emphasis,
+      story,
+      previousImage,
     })
     opts.onStatus?.('Checking the picture…')
     try {
-      const { check, issues } = await checkPageObjects(book, page, image, objects)
+      const { check, issues } = await checkPageObjects(book, page, image, objects, setting)
       last = { image, check }
       if (check.status === 'pass') return last
       emphasis = issues.map((i) => i.fix || i.problem).filter(Boolean)
@@ -255,7 +342,13 @@ export async function recheckPage(bookId: string, pageId: string): Promise<Objec
   if (!book || !page?.image) return undefined
   const pages = await db.pages.where('bookId').equals(bookId).toArray()
   const objects = pageObjects(book, pages, page)
-  const { check } = await checkPageObjects(book, page, page.image, objects)
+  const { check } = await checkPageObjects(
+    book,
+    page,
+    page.image,
+    objects,
+    pageSetting(book, pages, page)
+  )
   await patchPage(pageId, { objectCheck: check })
   return check
 }

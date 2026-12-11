@@ -32,12 +32,17 @@ import type { Book, CastMember, Page, StyleLock } from '@/lib/types'
 import { cn } from '@/lib/cn'
 import { BackCoverImagePicker } from './BackCoverImagePicker'
 import { StoryObjectsPanel } from './StoryObjectsPanel'
+import { StoryFlowPanel } from './StoryFlowPanel'
 import {
+  bookFlow,
   checkPageObjects,
   pageObjects,
+  pageSetting,
   paintPageWithChecks,
   recheckPage,
 } from '@/lib/objects/client'
+import { sceneLabel, sceneOf } from '@/lib/objects/flow'
+import { movePageToScene } from '@/lib/db/dexie'
 import type { ObjectCheck } from '@/lib/types'
 
 export function IllustratePhase({
@@ -88,6 +93,7 @@ export function IllustratePhase({
 
       <CastPanel book={book} canGenerate={canGenerate} />
       <StoryObjectsPanel book={book} pages={pages} canUseAI={canGenerate} />
+      <StoryFlowPanel book={book} pages={pages} canUseAI={canGenerate} />
 
       {!hasPages ? (
         <NoPagesYet onGoToPages={onGoToPages} />
@@ -846,6 +852,9 @@ function PageCard({
   const [note, setNote] = useState(page.sceneNote ?? '')
   const objectsHere = pageObjects(book, pages, page)
   const check = page.objectCheck
+  const flow = bookFlow(book, pages)
+  const here = flow ? sceneOf(flow, page.index) : null
+  const shows = flow?.pages[page.index]?.shows
   const [suggestOpen, setSuggestOpen] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [busy, setBusy] = useState(false)
@@ -934,7 +943,13 @@ function PageCard({
       setCandidate(blob)
       setStatus('Checking the picture…')
       try {
-        const { check: c } = await checkPageObjects(freshBook, page, blob, objectsHere)
+        const { check: c } = await checkPageObjects(
+          freshBook,
+          page,
+          blob,
+          objectsHere,
+          pageSetting(freshBook, pages, page)
+        )
         setCandidateCheck(c)
       } catch {
         setCandidateCheck(undefined)
@@ -1101,6 +1116,37 @@ function PageCard({
       </div>
       <div className="p-3">
         <p className="line-clamp-2 text-sm text-muted">{page.text}</p>
+
+        {flow && here && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+            <span title={shows ? `Picture plan: ${shows}` : undefined}>
+              📍 <span className="font-semibold">Scene {here.number}:</span>{' '}
+              {sceneLabel(here.scene) || 'place not set'}
+            </span>
+            <select
+              value=""
+              onChange={(e) => {
+                if (!e.target.value) return
+                movePageToScene(book.id, page.index, e.target.value)
+                toast.success(`Page ${page.index + 1} moved`)
+              }}
+              aria-label={`Change page ${page.index + 1}'s scene`}
+              className="rounded-md border border-border bg-background px-1.5 py-0.5 text-xs"
+            >
+              <option value="">Wrong place?</option>
+              {flow.scenes
+                .filter((sc) => sc.id !== here.scene.id)
+                .map((sc) => (
+                  <option key={sc.id} value={sc.id}>
+                    Move to scene {flow.scenes.indexOf(sc) + 1}: {sceneLabel(sc) || 'place not set'}
+                  </option>
+                ))}
+              {here.scene.pages[0] !== page.index && (
+                <option value="new">A new scene starts on this page</option>
+              )}
+            </select>
+          </div>
+        )}
 
         {(objectsHere.length > 0 || (hasImage && !check && page.imageSource === 'ai')) && (
           <p className="mt-1.5 text-xs text-muted">

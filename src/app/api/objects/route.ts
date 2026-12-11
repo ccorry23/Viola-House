@@ -4,6 +4,7 @@ import type { DetectedObject } from '@/lib/objects/match'
 import {
   buildCheckPrompt,
   buildDetectPrompt,
+  buildFlowPrompt,
   OBJECT_SYSTEM,
   type CheckObjectInput,
 } from '@/lib/objects/prompts'
@@ -24,11 +25,20 @@ interface DetectBody {
   cover?: Img
 }
 
+interface FlowBody {
+  mode: 'flow'
+  pages: string[]
+  cast?: string[]
+  objects?: string[]
+}
+
 interface CheckBody {
   mode: 'check'
   pageText: string
   /** Known characters this page mentions (names). */
   characters?: string[]
+  /** Where this page's scene happens, from the story flow. */
+  setting?: string
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -64,7 +74,7 @@ const strList = (v: unknown, max = 8) =>
  * Stateless, like /api/illustrate: the client sends everything it needs.
  */
 export async function POST(req: NextRequest) {
-  let body: DetectBody | CheckBody
+  let body: DetectBody | FlowBody | CheckBody
   try {
     body = await req.json()
   } catch {
@@ -109,6 +119,49 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ objects })
     }
 
+    if (body.mode === 'flow') {
+      const pages = strList(body.pages, 200)
+      if (!pages.length) return NextResponse.json({ scenes: [], pages: [] })
+      const raw = await generateText({
+        system: OBJECT_SYSTEM,
+        prompt: buildFlowPrompt(pages, strList(body.cast, 20), strList(body.objects, 20)),
+        json: true,
+        temperature: 0.2,
+      })
+      const parsed = parseJson(raw) as { scenes?: unknown[]; pages?: unknown[] } | null
+      const rawScenes = (parsed?.scenes ?? []).map((x) => {
+        const o = (x ?? {}) as Record<string, unknown>
+        return {
+          setting: typeof o.setting === 'string' ? o.setting.trim().slice(0, 200) : '',
+          time: typeof o.time === 'string' ? o.time.trim().slice(0, 120) : '',
+          characters: strList(o.characters, 10),
+          summary: typeof o.summary === 'string' ? o.summary.trim().slice(0, 300) : '',
+        }
+      })
+      const rawPages = (parsed?.pages ?? []).slice(0, pages.length)
+      if (!rawScenes.length || rawPages.length !== pages.length) {
+        return NextResponse.json({ error: 'Could not read the story flow — try again.' }, { status: 502 })
+      }
+      const flowPages = rawPages.map((x, i) => {
+        const o = (x ?? {}) as Record<string, unknown>
+        let scene = Number.isInteger(o.scene) ? (o.scene as number) : -1
+        if (scene < 0 || scene >= rawScenes.length) scene = i > 0 ? -2 : 0 // -2: same as previous
+        return {
+          scene,
+          shows: typeof o.shows === 'string' ? o.shows.trim().slice(0, 400) : '',
+          objects: strList(o.objects, 8),
+        }
+      })
+      for (let i = 0; i < flowPages.length; i++) if (flowPages[i].scene === -2) flowPages[i].scene = flowPages[i - 1].scene
+      const scenes = rawScenes
+        .map((sc, idx) => ({ ...sc, pages: flowPages.map((p, i) => (p.scene === idx ? i : -1)).filter((i) => i >= 0) }))
+        .filter((sc) => sc.pages.length > 0)
+      return NextResponse.json({
+        scenes,
+        pages: flowPages.map((p) => ({ shows: p.shows, objects: p.objects })),
+      })
+    }
+
     if (body.mode === 'check') {
       const objects = (body.objects ?? []).filter((o) => o?.name?.trim())
       if (!body.page?.b64) return NextResponse.json({ pass: true, issues: [] })
@@ -123,7 +176,8 @@ export async function POST(req: NextRequest) {
           body.sceneNote ?? '',
           objects.map((o) => ({ ...o, hasImage: Boolean(o.hasImage && o.image) })),
           Boolean(body.cover),
-          strList(body.characters, 12)
+          strList(body.characters, 12),
+          typeof body.setting === 'string' ? body.setting.trim().slice(0, 300) : ''
         ),
         images,
         json: true,
