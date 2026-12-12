@@ -1007,17 +1007,32 @@ function PageCard({
   // Suggest a change: keep the current picture, apply one tweak, held for review.
   async function applySuggestion() {
     if (!instruction.trim() || !page.image) return
+    await editPicture(page.image, instruction.trim(), page.paintedWithPrevAt)
+  }
+
+  /** What a flagged picture needs, as one instruction. */
+  const fixText = (c: ObjectCheck) => (c.fixes?.length ? c.fixes : c.issues).join(' ')
+
+  // Edit only the flagged part of a picture (the new one under review, or the
+  // saved one) and keep everything else: often better than a full repaint
+  // when just one thing is off, like the shape of the slide.
+  async function fixByEditing(base: Blob, c: ObjectCheck, prevAt: number | undefined) {
+    await editPicture(
+      base,
+      `Fix only this and keep everything else exactly the same: ${fixText(c)}`,
+      prevAt
+    )
+  }
+
+  async function editPicture(base: Blob, change: string, prevAt: number | undefined) {
+    setSuggestOpen(false)
     setBusy(true)
+    setStatus('Painting…')
     try {
       const freshBook = (await db.books.get(book.id)) ?? book
-      const blob = await refineImage(
-        freshBook.style,
-        page.image,
-        instruction.trim(),
-        objectsHere
-      )
+      const blob = await refineImage(freshBook.style, base, change, objectsHere)
       setCandidate(blob)
-      setCandidatePrevAt(page.paintedWithPrevAt)
+      setCandidatePrevAt(prevAt)
       setStatus('Checking the picture…')
       try {
         const { check: c } = await checkPageObjects(
@@ -1129,16 +1144,47 @@ function PageCard({
             </figcaption>
           </figure>
         </div>
+        {candidateCheck?.status === 'flag' && (
+          <div className="flex flex-wrap gap-2 border-b border-border px-3 pt-3 pb-1">
+            <button
+              onClick={() => fixByEditing(candidate, candidateCheck, candidatePrevAt)}
+              disabled={!canGenerate || busy}
+              title="Keep the new picture and change only what's wrong"
+              className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
+            >
+              ✏️ Edit just that part
+            </button>
+            <button
+              onClick={() => startOver(candidateCheck.fixes?.length ? candidateCheck.fixes : candidateCheck.issues)}
+              disabled={!canGenerate || busy}
+              title="Paint the whole page again, getting this right"
+              className="flex-1 rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2 disabled:opacity-50"
+            >
+              🔧 Repaint with the fix
+            </button>
+            <p className="w-full pb-1 text-[11px] text-muted">
+              Or pick one below. If you keep a picture that still has a problem, you can fix
+              it later from the page.
+            </p>
+          </div>
+        )}
+        {busy && (
+          <p className="px-3 pt-2 text-center text-sm font-semibold text-accent" aria-live="polite">
+            {status ?? 'Painting…'}
+          </p>
+        )}
         <div className="flex gap-2 p-3">
           <button
             onClick={acceptCandidate}
-            className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg"
+            disabled={busy}
+            className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
           >
             ✓ Use the new one
           </button>
           <button
             onClick={keepCurrent}
-            className="flex-1 rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2"
+            disabled={busy}
+            className="flex-1 rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2 disabled:opacity-50"
           >
             Keep the old one
           </button>
@@ -1289,11 +1335,20 @@ function PageCard({
             </ul>
             <div className="mt-2 flex gap-2">
               <button
-                onClick={() => startOver(check.issues)}
+                onClick={() => startOver(check.fixes?.length ? check.fixes : check.issues)}
                 disabled={!canGenerate}
+                title="Paint the whole page again, getting this right"
                 className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-accent-fg disabled:opacity-50"
               >
-                🔧 Fix it
+                🔧 Repaint with the fix
+              </button>
+              <button
+                onClick={() => page.image && fixByEditing(page.image, check, page.paintedWithPrevAt)}
+                disabled={!canGenerate}
+                title="Keep this picture and change only what's wrong"
+                className="rounded-lg border border-border px-3 py-1.5 font-semibold hover:bg-surface-2 disabled:opacity-50"
+              >
+                ✏️ Edit just that part
               </button>
               <button
                 onClick={() => patchPage(page.id, { objectCheck: { ...check, status: 'pass', issues: [] } })}

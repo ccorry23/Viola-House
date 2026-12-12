@@ -26,6 +26,13 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Fix options when a picture still fails the check**: the review screen
+  ("Do you like this new one? ⚠ Still needs a fix") now offers **✏️ Edit just
+  that part** (refine the new picture with only the fix — keeps everything
+  else, often best for one wrong object) and **🔧 Repaint with the fix** (one
+  focused repaint), plus Use/Keep. The page card's flag box offers the same
+  two. The check now also stores what each problem needs (`ObjectCheck.fixes`)
+  and those are what get sent.
 - **Recurring characters, scene clothing, text area, repaint warning** (story
   read v2, `FLOW_VERSION = 2`; books on an older, unedited flow are re-read
   automatically once):

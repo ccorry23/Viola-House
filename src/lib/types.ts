@@ -128,6 +128,9 @@ export interface ObjectCheck {
   status: 'pass' | 'flag'
   /** Plain-language problems, e.g. "Slide: open slide, should be an enclosed tube". */
   issues: string[]
+  /** What each problem needs instead ("Draw the slide as a twisting spiral
+   *  chute"), used to repaint or edit with the fix. */
+  fixes?: string[]
   /** Which objects were checked (names). */
   objects: string[]
   checkedAt: number
