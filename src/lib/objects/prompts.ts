@@ -104,7 +104,9 @@ export function buildCheckPrompt(
       'are hidden, tiny or out of focus, and background figures.',
     'SAFETY: flag clearly unsafe behaviour shown as normal (riding a bike or scooter without a ' +
       'helmet, no seatbelt or car seat in a moving car, a young child alone in deep water) or ' +
-      'frightening, violent imagery.',
+      'frightening, violent imagery. Also flag a fence, gate, railing or barrier that blocks the way ' +
+      'into a slide (between the top of the stairs or platform and the slide), a doorway, or a path ' +
+      'the characters are using.',
     objects.length
       ? 'OBJECTS: flag ONLY clear, visible mismatches a parent would notice: wrong shape or type ' +
         '(straight vs spiral, open vs enclosed), clearly wrong size or proportions, clearly different ' +

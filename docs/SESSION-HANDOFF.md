@@ -26,6 +26,20 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Review buttons under their pictures**: page and cover reviews now put
+  "Keep the old one" under *Now* (left) and "✓ Use the new one" under *New*
+  (right) — it used to be the other way round, which was confusing.
+- **No more fences blocking the slide**: the safety rule's "grown-up nearby
+  around … heights" seemed to make the AI fence off the top of slide stairs.
+  `SAFE_BEHAVIOUR` now drops "heights" and says play equipment, doors and
+  paths stay usable (no fence/gate/railing across the way into a slide; side
+  railings fine); the check flags a blocked entrance.
+- **Fix on all its pages** (Story objects card → "🔧 Fix something about it on
+  all its pages (N)"; `fixObjectOnAllPages`): describe how it should look,
+  and every AI picture showing that object is edited (refine, not repaint;
+  uploads skipped; each keeps Undo; ~7¢ each, confirmed first). Optionally
+  appends the text to the object's locked description. Pages fixed together
+  don't trigger each other's "page before changed" warning.
 - **Fix options when a picture still fails the check**: the review screen
   ("Do you like this new one? ⚠ Still needs a fix") now offers **✏️ Edit just
   that part** (refine the new picture with only the fix — keeps everything

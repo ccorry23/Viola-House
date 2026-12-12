@@ -13,7 +13,14 @@ import {
 } from '@/lib/db/dexie'
 import { useBlobUrl } from '@/lib/hooks/useBlobUrl'
 import { objectsForPage } from '@/lib/objects/match'
-import { cropToBlob, flowNeedsRead, scanIsCurrent, scanStory } from '@/lib/objects/client'
+import {
+  cropToBlob,
+  fixObjectOnAllPages,
+  flowNeedsRead,
+  pagesWithObject,
+  scanIsCurrent,
+  scanStory,
+} from '@/lib/objects/client'
 import { TRIM_SIZES } from '@/lib/kdp/constants'
 import type { Book, Page, StoryObject } from '@/lib/types'
 import { cn } from '@/lib/cn'
@@ -157,6 +164,7 @@ export function StoryObjectsPanel({
                   others={objects.filter((x) => x.id !== o.id)}
                   pages={pages}
                   onPages={pagesFor(o)}
+                  canFix={canUseAI}
                 />
               ))}
             </div>
@@ -179,12 +187,14 @@ function ObjectCard({
   others,
   pages,
   onPages,
+  canFix,
 }: {
   book: Book
   object: StoryObject
   others: StoryObject[]
   pages: Page[]
   onPages: Page[]
+  canFix: boolean
 }) {
   const [name, setName] = useState(object.name)
   const [aliases, setAliases] = useState((object.aliases ?? []).join(', '))
@@ -193,6 +203,37 @@ function ObjectCard({
   const [rulesOpen, setRulesOpen] = useState((object.mustNot ?? []).length > 0)
   const [picking, setPicking] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const [fixOpen, setFixOpen] = useState(false)
+  const [fixText, setFixText] = useState('')
+  const [remember, setRemember] = useState(true)
+  const [fixing, setFixing] = useState<string | null>(null)
+  const fixTargets = pagesWithObject(book, pages, object.id)
+
+  async function fixAll() {
+    const n = fixTargets.length
+    if (!fixText.trim() || !n) return
+    if (
+      !window.confirm(
+        `Change this on ${n} page${n > 1 ? 's' : ''}? Each one is edited (about 7¢ each, ~$${(n * 0.07).toFixed(2)} in total), keeping everything else. Every page keeps an Undo.`
+      )
+    )
+      return
+    try {
+      const res = await fixObjectOnAllPages(book.id, object.id, fixText, {
+        remember,
+        onProgress: (done, total) => setFixing(done < total ? `Fixing page ${done + 1} of ${total}…` : 'Finishing…'),
+      })
+      toast.success(
+        `Fixed ${res.fixed} page${res.fixed === 1 ? '' : 's'}` + (res.failed ? ` · ${res.failed} couldn’t be changed` : '')
+      )
+      setFixOpen(false)
+      setFixText('')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not fix the pages')
+    } finally {
+      setFixing(null)
+    }
+  }
   const url = useBlobUrl(object.image)
 
   const save = (patch: Parameters<typeof patchStoryObject>[2]) =>
@@ -380,6 +421,62 @@ function ObjectCard({
           Delete
         </button>
       </div>
+
+      {fixTargets.length > 0 && !fixOpen && (
+        <button
+          onClick={() => setFixOpen(true)}
+          className="mt-2 text-xs font-semibold text-accent underline"
+        >
+          🔧 Fix something about it on all its pages ({fixTargets.length})
+        </button>
+      )}
+      {fixOpen && (
+        <div className="mt-2 rounded-lg border border-border bg-surface p-2.5">
+          <label className="block text-xs font-semibold" htmlFor={`fix-${object.id}`}>
+            How should it look on every page?
+          </label>
+          <input
+            id={`fix-${object.id}`}
+            value={fixText}
+            onChange={(e) => setFixText(e.target.value)}
+            disabled={fixing !== null}
+            placeholder="e.g. The stairs lead straight into the slide, with no fence or gate at the top"
+            className="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-accent"
+          />
+          <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+              disabled={fixing !== null}
+              className="h-3.5 w-3.5 accent-[color:var(--accent)]"
+            />
+            Also add this to its description so new pages come out right
+          </label>
+          <p className="mt-1 text-[11px] text-muted">
+            Edits only this part of the {fixTargets.length} picture{fixTargets.length > 1 ? 's' : ''} that
+            show it (pages {fixTargets.map((p) => p.index + 1).join(', ')}); pictures you uploaded
+            are left alone.
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              onClick={fixAll}
+              disabled={!canFix || !fixText.trim() || fixing !== null}
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50"
+            >
+              {fixing ?? `Fix ${fixTargets.length} page${fixTargets.length > 1 ? 's' : ''}`}
+            </button>
+            {fixing === null && (
+              <button
+                onClick={() => setFixOpen(false)}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold hover:bg-surface-2"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {comparing && <CompareStrip book={book} pages={onPages} />}
 

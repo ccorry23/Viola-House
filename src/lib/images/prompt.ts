@@ -60,8 +60,10 @@ const ANATOMY =
   'comfortable poses with no melted or twisted body parts.'
 const SAFE_BEHAVIOUR =
   'Model safe behaviour for young readers: helmets on bikes and scooters, car seats or seatbelts in ' +
-  'cars, a grown-up nearby around water, roads or heights. Nothing frightening, violent or unsafe ' +
-  'shown as normal or fun.'
+  'cars, a grown-up nearby around water and roads. Nothing frightening, violent or unsafe shown as ' +
+  'normal or fun. Play equipment, doors and paths must stay usable: never put a fence, gate, railing ' +
+  'or barrier across the way from the stairs or platform into a slide, across a doorway, or across a ' +
+  'path a character is using (railings along the sides are fine).'
 
 // Page-only: the scene must agree with the text in who is there and when.
 const SCENE_MATCHES_TEXT =

@@ -725,18 +725,19 @@ function CoverPanel({
               </figcaption>
             </figure>
           </div>
-          <div className="mt-3 flex max-w-md gap-2">
-            <button
-              onClick={acceptCandidate}
-              className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg"
-            >
-              ✓ Use the new one
-            </button>
+          {/* Each button sits under the picture it picks: old on the left, new on the right. */}
+          <div className="mt-3 grid max-w-md grid-cols-2 gap-3">
             <button
               onClick={keepCurrent}
-              className="flex-1 rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2"
+              className="rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2"
             >
               Keep the old one
+            </button>
+            <button
+              onClick={acceptCandidate}
+              className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg"
+            >
+              ✓ Use the new one
             </button>
           </div>
         </div>
@@ -1163,8 +1164,8 @@ function PageCard({
               🔧 Repaint with the fix
             </button>
             <p className="w-full pb-1 text-[11px] text-muted">
-              Or pick one below. If you keep a picture that still has a problem, you can fix
-              it later from the page.
+              These fix the new picture (on the right). Or pick one below; if you keep a
+              picture that still has a problem, you can fix it later from the page.
             </p>
           </div>
         )}
@@ -1173,20 +1174,21 @@ function PageCard({
             {status ?? 'Painting…'}
           </p>
         )}
-        <div className="flex gap-2 p-3">
-          <button
-            onClick={acceptCandidate}
-            disabled={busy}
-            className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
-          >
-            ✓ Use the new one
-          </button>
+        {/* Each button sits under the picture it picks: old on the left, new on the right. */}
+        <div className="grid grid-cols-2 gap-2 p-3">
           <button
             onClick={keepCurrent}
             disabled={busy}
-            className="flex-1 rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2 disabled:opacity-50"
+            className="rounded-xl border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-2 disabled:opacity-50"
           >
             Keep the old one
+          </button>
+          <button
+            onClick={acceptCandidate}
+            disabled={busy}
+            className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
+          >
+            ✓ Use the new one
           </button>
         </div>
       </div>
