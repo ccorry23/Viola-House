@@ -26,6 +26,27 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Recurring characters, scene clothing, text area, repaint warning** (story
+  read v2, `FLOW_VERSION = 2`; books on an older, unedited flow are re-read
+  automatically once):
+  1. **Side characters:** the flow read also lists recurring characters with a
+     lockable description; any not already in "Your characters" are added as
+     `suggested` (removed names go to `book.dismissedCast`). The cast panel
+     offers "🎨 Make their pictures (N × ~7¢)" for everyone without a picture.
+     With a flow, each page carries only the cast in its picture
+     (`castForPage`, from `flow.pages[i].characters` + names in the text).
+  2. **Clothes follow the scene:** scenes have optional `clothing` ("Max in
+     blue pajamas"), editable in the Story flow panel; the cast rule now locks
+     face/hair/skin/body and the usual outfit *unless* the scene says
+     otherwise; same clothes within a scene. The check flags clearly wrong
+     clothes.
+  3. **Faces out of the text area:** faces must be in the upper three
+     quarters; the bottom quarter stays calm (text is printed there). The
+     check flags a main character's face in the bottom quarter.
+  5. **Repaint warning:** pages store `imageAt` and, when painted from the
+     previous same-scene page, `paintedWithPrevAt`. If that previous page is
+     repainted later, the card shows "Page N was repainted after this picture
+     was made" with "Repaint to match" / "It still matches".
 - **Story flow — pictures follow the story** (Illustrate tab → *Story flow*;
   `StoryFlowPanel.tsx`, `lib/objects/flow.ts`, `/api/objects` `flow`). Pages
   used to be painted from their own text only, so "Max told Dad about the

@@ -13,7 +13,7 @@ import {
 } from '@/lib/db/dexie'
 import { useBlobUrl } from '@/lib/hooks/useBlobUrl'
 import { objectsForPage } from '@/lib/objects/match'
-import { cropToBlob, scanIsCurrent, scanStory } from '@/lib/objects/client'
+import { cropToBlob, flowNeedsRead, scanIsCurrent, scanStory } from '@/lib/objects/client'
 import { TRIM_SIZES } from '@/lib/kdp/constants'
 import type { Book, Page, StoryObject } from '@/lib/types'
 import { cn } from '@/lib/cn'
@@ -64,12 +64,13 @@ export function StoryObjectsPanel({
 
   // Scan automatically whenever the pages (or the cover) change. Debounced so
   // a burst of edits triggers one scan; the scan itself is a cheap text call.
+  const needsFlow = flowNeedsRead(book)
   useEffect(() => {
-    if (!canUseAI || current || pages.length === 0) return
+    if (!canUseAI || (current && !needsFlow) || pages.length === 0) return
     const t = setTimeout(() => scan(false), 800)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canUseAI, current, pages.length])
+  }, [canUseAI, current, needsFlow, pages.length])
 
   const pagesFor = (o: StoryObject) =>
     pages.filter((p) => objectsForPage([o], p, current).length > 0)

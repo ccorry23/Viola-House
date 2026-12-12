@@ -114,7 +114,8 @@ export async function setPageImageWithHistory(
   id: string,
   image: Blob,
   source: 'ai' | 'upload',
-  objectCheck?: ObjectCheck
+  objectCheck?: ObjectCheck,
+  paintedWithPrevAt?: number
 ): Promise<void> {
   await db.transaction('rw', db.pages, async () => {
     const existing = await db.pages.get(id)
@@ -130,6 +131,8 @@ export async function setPageImageWithHistory(
       imageSource: source,
       // A check describes one specific picture; a new picture needs its own.
       objectCheck,
+      imageAt: Date.now(),
+      paintedWithPrevAt,
       updatedAt: Date.now(),
     })
   })
@@ -146,6 +149,8 @@ export async function undoPageImage(id: string): Promise<void> {
       ...existing,
       image: prev,
       objectCheck: undefined,
+      imageAt: Date.now(),
+      paintedWithPrevAt: undefined,
       imageHistory: rest,
       imageStatus: 'ready',
       updatedAt: Date.now(),
@@ -225,19 +230,36 @@ export async function addCastMember(bookId: string): Promise<string> {
 export async function patchCastMember(
   bookId: string,
   memberId: string,
-  patch: Partial<Pick<CastMember, 'name' | 'description'>>
+  patch: Partial<Pick<CastMember, 'name' | 'description' | 'suggested'>>
 ): Promise<void> {
   await mutateCast(bookId, (cast) =>
     cast.map((m) => (m.id === memberId ? { ...m, ...patch } : m))
   )
 }
 
-/** Remove a cast member entirely. */
+/** Remove a cast member entirely (a story re-read won't suggest them again). */
 export async function removeCastMember(
   bookId: string,
   memberId: string
 ): Promise<void> {
-  await mutateCast(bookId, (cast) => cast.filter((m) => m.id !== memberId))
+  await db.transaction('rw', db.books, async () => {
+    const b = await db.books.get(bookId)
+    if (!b) return
+    const gone = (b.cast ?? []).find((m) => m.id === memberId)
+    await db.books.put({
+      ...b,
+      cast: (b.cast ?? []).filter((m) => m.id !== memberId),
+      dismissedCast: gone?.name.trim()
+        ? [...new Set([...(b.dismissedCast ?? []), gone.name.trim()])]
+        : b.dismissedCast,
+      updatedAt: Date.now(),
+    })
+  })
+}
+
+/** Mark that a page still matches the page before it (dismiss the warning). */
+export async function acknowledgePrevPage(pageId: string, prevImageAt: number): Promise<void> {
+  await patchPage(pageId, { paintedWithPrevAt: prevImageAt })
 }
 
 /** Set a cast member's reference image, keeping the previous one for undo. */
@@ -399,7 +421,7 @@ async function mutateFlow(
 export async function patchStoryScene(
   bookId: string,
   sceneId: string,
-  patch: Partial<Pick<StoryScene, 'setting' | 'time'>>
+  patch: Partial<Pick<StoryScene, 'setting' | 'time' | 'clothing'>>
 ): Promise<void> {
   await mutateFlow(bookId, (scenes) => scenes.map((sc) => (sc.id === sceneId ? { ...sc, ...patch } : sc)))
 }

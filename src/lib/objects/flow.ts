@@ -6,8 +6,13 @@
  * home, not back at the park.
  */
 
-import type { StoryFlow, StoryObject, StoryScene } from '@/lib/types'
+import type { CastMember, StoryFlow, StoryObject, StoryScene } from '@/lib/types'
 import { mentions, objectsForPage } from './match'
+
+/** Bump when the story read starts returning new fields, so existing books
+ *  are read again once (v2: per-page characters, scene clothing, suggested
+ *  recurring characters). */
+export const FLOW_VERSION = 2
 
 /** Can this flow be used for these pages? It must cover exactly these pages,
  *  and either match the current text or have been hand-edited by the author
@@ -40,6 +45,10 @@ export interface StoryContext {
   setting: string
   time?: string
   characters: string[]
+  /** Who is in THIS page's picture, when known. */
+  pageCharacters: string[]
+  /** What characters wear in this scene, when the story calls for it. */
+  clothing?: string
   shows?: string
   previousShows?: string
   /** True when the previous page is in the same scene (its picture can be sent). */
@@ -66,6 +75,8 @@ export function storyContext(flow: StoryFlow, pageIndex: number): StoryContext |
     setting: here.scene.setting.trim(),
     time: here.scene.time?.trim() || undefined,
     characters: (here.scene.characters ?? []).map((c) => c.trim()).filter(Boolean),
+    pageCharacters: (flow.pages[pageIndex]?.characters ?? []).map((c) => c.trim()).filter(Boolean),
+    clothing: here.scene.clothing?.trim() || undefined,
     shows: flow.pages[pageIndex]?.shows?.trim() || undefined,
     previousShows: prev ? flow.pages[pageIndex - 1]?.shows?.trim() || undefined : undefined,
     previousSameScene: Boolean(prev && prev.scene.id === here.scene.id),
@@ -84,7 +95,14 @@ export function storyContextClause(ctx: StoryContext, previousImageRef?: number)
     `STORY FLOW — this page is in scene ${ctx.sceneNumber} of ${ctx.sceneCount} (${ctx.pagesLabel}): ${where}.`,
     `Paint THIS setting; the page text may not repeat where it is, so keep the setting of this scene.`,
   ]
-  if (ctx.characters.length) bits.push(`Characters present in this scene: ${ctx.characters.join(', ')}.`)
+  if (ctx.pageCharacters.length) bits.push(`In this picture: ${ctx.pageCharacters.join(', ')}.`)
+  else if (ctx.characters.length) bits.push(`Characters present in this scene: ${ctx.characters.join(', ')}.`)
+  if (ctx.clothing) {
+    bits.push(
+      `Clothing in this scene: ${ctx.clothing}. Keep everyone\u2019s face, hair and body from their ` +
+        'reference, but dress them as this scene says.'
+    )
+  }
   if (ctx.previousShows) {
     bits.push(
       ctx.previousSameScene
@@ -130,4 +148,37 @@ export function objectsForFlowPage(
     if (names.some((n) => listed.has(n.toLowerCase().trim()))) return true
     return note.trim() !== '' && names.some((n) => mentions(note, n))
   })
+}
+
+/** First word of a name, lower-cased: "Bert the bear" → "bert". */
+const firstWord = (n: string) => n.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+
+/** Do two character names refer to the same character? ("Max" ~ "Max the boy") */
+export function sameCharacter(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase()
+  const y = b.trim().toLowerCase()
+  return Boolean(x && y) && (x === y || firstWord(x) === firstWord(y))
+}
+
+/**
+ * The cast references a page should carry. With a flow, only the characters
+ * in this page's picture (plus anyone the text or scene note names) — sending
+ * every character on every page invites extra people into the picture.
+ * Without a flow, everyone (the old behaviour).
+ */
+export function castForPage(
+  cast: CastMember[] | undefined,
+  flow: StoryFlow | null,
+  page: { index: number; text: string; sceneNote?: string }
+): CastMember[] {
+  const all = (cast ?? []).filter((c) => c.name.trim())
+  const listed = flow?.pages[page.index]?.characters
+  if (!flow || !listed) return all
+  const text = `${page.text} ${page.sceneNote ?? ''}`
+  return all.filter(
+    (c) =>
+      listed.some((n) => sameCharacter(n, c.name)) ||
+      mentions(text, c.name) ||
+      mentions(text, c.name.trim().split(/\s+/)[0])
+  )
 }

@@ -60,7 +60,8 @@ export function buildCheckPrompt(
   objects: CheckObjectInput[],
   hasCover: boolean,
   characters: string[] = [],
-  setting = ''
+  setting = '',
+  clothing = ''
 ): string {
   let ref = hasCover ? 2 : 1
   const list = objects
@@ -81,6 +82,8 @@ export function buildCheckPrompt(
       ' must be clearly visible, with their whole face inside the frame, not turned away, not ' +
       'hidden behind something, and big enough that their expression can be read. Flag a character ' +
       'whose face is cut off by the edge, missing, seen from behind, hidden, or too small to read. ' +
+      'Also flag a main character whose FACE is in the bottom quarter of the picture, where the story ' +
+      'text will be printed over it. ' +
       'If the text names no character (a scenery page), or the scene notes ask for a different view ' +
       '(e.g. seen from behind), skip this. Also flag: a named character drawn TWICE; a character the ' +
       'text says is there but is missing; an extra prominent person or animal the text does not call ' +
@@ -91,7 +94,8 @@ export function buildCheckPrompt(
       (setting
         ? ` This page happens in: ${setting}. Flag a picture clearly set somewhere else (for example ` +
           'outdoors at the park when the scene is at home), even if the text mentions that other place.'
-        : ''),
+        : '') +
+      (clothing ? ` In this scene the characters wear: ${clothing}. Flag clearly different clothing.` : ''),
     'WRITING: flag any readable letters, words or gibberish lettering, an artist signature or ' +
       'watermark, a logo, brand name or trademark, or a recognisable character from another book, ' +
       'film, show or game. Simple numbers (a jersey number, a clock) are fine.',
@@ -134,16 +138,24 @@ export function buildFlowPrompt(pages: string[], cast: string[], objects: string
       'back to an earlier place, that is a new scene with the same setting.',
     'For each scene give: setting (a specific, drawable place, e.g. "the family kitchen at home", "the ' +
       'park playground"), time (time of day, and weather or season if the story gives it), characters ' +
-      'present, and a one-line summary.',
+      'present, clothing (only when the story calls for something other than everyday clothes, e.g. ' +
+      '"Max in blue pajamas" at bedtime, "winter coats and hats" in the snow, a team uniform at the game; ' +
+      'otherwise ""), and a one-line summary.',
     'For each page give: the scene index, "shows" — one or two sentences describing exactly what ' +
       'this page’s picture should show (who, doing what, where, their feeling), consistent with the ' +
       'scene and the pages before it — and "objects": which of these story objects are physically ' +
       'visible in that picture (not merely mentioned or remembered): ' +
       (objects.length ? objects.join(', ') : '(none listed — return [])') +
-      '.',
+      ' — and "characters": who is in that picture.',
+    'Finally list the RECURRING characters (people or animals in the pictures on 2 or more pages, ' +
+      'including the main character) with a short visual description an illustrator can lock: age, ' +
+      'build, hair, skin tone, usual clothes, anything distinctive. Use what the story says; where it ' +
+      'says nothing, choose a clear, specific look that fits (a parent should plausibly look like the ' +
+      'child’s parent).',
     cast.length ? `Known characters: ${cast.join(', ')}.` : '',
-    'Return JSON only: {"scenes":[{"setting":"...","time":"...","characters":["..."],"summary":"..."}],' +
-      '"pages":[{"scene":0,"shows":"...","objects":["..."]}]} — exactly one entry in "pages" per ' +
+    'Return JSON only: {"scenes":[{"setting":"...","time":"...","characters":["..."],"clothing":"",' +
+      '"summary":"..."}],"pages":[{"scene":0,"shows":"...","objects":["..."],"characters":["..."]}],' +
+      '"characters":[{"name":"...","description":"..."}]} — exactly one entry in "pages" per ' +
       `page, in order (${pages.length} pages).`,
     `The story, page by page:\n${numbered}`,
   ]

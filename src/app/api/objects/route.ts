@@ -39,6 +39,8 @@ interface CheckBody {
   characters?: string[]
   /** Where this page's scene happens, from the story flow. */
   setting?: string
+  /** What characters wear in this scene, when the story calls for it. */
+  clothing?: string
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -135,6 +137,7 @@ export async function POST(req: NextRequest) {
           setting: typeof o.setting === 'string' ? o.setting.trim().slice(0, 200) : '',
           time: typeof o.time === 'string' ? o.time.trim().slice(0, 120) : '',
           characters: strList(o.characters, 10),
+          clothing: typeof o.clothing === 'string' ? o.clothing.trim().slice(0, 200) : '',
           summary: typeof o.summary === 'string' ? o.summary.trim().slice(0, 300) : '',
         }
       })
@@ -150,15 +153,30 @@ export async function POST(req: NextRequest) {
           scene,
           shows: typeof o.shows === 'string' ? o.shows.trim().slice(0, 400) : '',
           objects: strList(o.objects, 8),
+          characters: strList(o.characters, 8),
         }
       })
       for (let i = 0; i < flowPages.length; i++) if (flowPages[i].scene === -2) flowPages[i].scene = flowPages[i - 1].scene
       const scenes = rawScenes
         .map((sc, idx) => ({ ...sc, pages: flowPages.map((p, i) => (p.scene === idx ? i : -1)).filter((i) => i >= 0) }))
         .filter((sc) => sc.pages.length > 0)
+      const rawChars = (parsed as { characters?: unknown } | null)?.characters
+      const characters = (Array.isArray(rawChars) ? rawChars : [])
+        .map((x) => {
+          const o = (x ?? {}) as Record<string, unknown>
+          const name = typeof o.name === 'string' ? o.name.trim().slice(0, 60) : ''
+          if (!name) return null
+          return {
+            name,
+            description: typeof o.description === 'string' ? o.description.trim().slice(0, 400) : '',
+          }
+        })
+        .filter((c): c is NonNullable<typeof c> => c !== null)
+        .slice(0, 8)
       return NextResponse.json({
         scenes,
-        pages: flowPages.map((p) => ({ shows: p.shows, objects: p.objects })),
+        pages: flowPages.map((p) => ({ shows: p.shows, objects: p.objects, characters: p.characters })),
+        characters,
       })
     }
 
@@ -177,7 +195,8 @@ export async function POST(req: NextRequest) {
           objects.map((o) => ({ ...o, hasImage: Boolean(o.hasImage && o.image) })),
           Boolean(body.cover),
           strList(body.characters, 12),
-          typeof body.setting === 'string' ? body.setting.trim().slice(0, 300) : ''
+          typeof body.setting === 'string' ? body.setting.trim().slice(0, 300) : '',
+          typeof body.clothing === 'string' ? body.clothing.trim().slice(0, 200) : ''
         ),
         images,
         json: true,

@@ -40,7 +40,8 @@ const CHARACTER_FRAMING =
   'Every character this moment is about must be clearly visible and the focus of the picture: ' +
   'their whole head and face inside the frame (never cropped by an edge, cut off at the eyes, or ' +
   'hidden behind an object or another character), facing the viewer or in three-quarter view (not ' +
-  'from behind), and large enough that their facial expression reads at a glance. Show the feeling ' +
+  'from behind), and large enough that their facial expression reads at a glance, with every face in ' +
+  'the UPPER three quarters of the picture (the bottom quarter is covered by the story text). Show the feeling ' +
   'the text describes clearly on their face and in their body language, and make it MATCH the text: ' +
   'an angry or sad moment shows an angry or sad face, never a smile. (Scene composition notes, if any, ' +
   'take priority.)'
@@ -73,8 +74,9 @@ const SCENE_MATCHES_TEXT =
 // Interior pages carry story text over the bottom of the page (on a soft scrim),
 // so keep the lower strip calm and free of anything the reader must see.
 const PAGE_TEXT_AREA =
-  'Keep the lower portion of the scene calmer and less busy — no important faces or key detail along ' +
-  'the bottom — leaving room for story text placed over the bottom of the page.'
+  'Keep the bottom quarter of the scene calm and simple (floor, grass, table top, soft background) — ' +
+  'no faces, hands doing something important, or key detail there — because the story text is ' +
+  'printed over the bottom of the page.'
 
 // Covers: despite the no-text rule the model sometimes renders a title; if it
 // does, it must stay clear of the edges so it can't be clipped at trim.
@@ -135,7 +137,7 @@ export function buildPagePrompt(
         names.length > 1
           ? `Images ${firstCast}–${firstCast + names.length - 1} are reference pictures of these recurring characters, in order: ${names.join(', ')}.`
           : `Image ${firstCast} is the reference picture of the recurring character ${names[0]}.`
-      } Whenever one of these characters appears in the scene, draw them to look exactly like their reference picture — same face, colors, proportions, and clothing. Keep any character also shown on the cover consistent with the cover.`
+      } Whenever one of these characters appears in the scene, draw them to look exactly like their reference picture — the same face, hair, skin tone, colors and body proportions, and their usual outfit from the reference unless the story flow says this scene calls for different clothes (pajamas at bedtime, a coat in the snow). Within one scene, clothes stay the same. Keep any character also shown on the cover consistent with the cover.`
     : 'Match the cover image provided: keep the same characters (identical faces, colors, proportions, and clothing), the same art style, and the same palette.'
   const story = extras.story ? storyContextClause(extras.story, previousRef) : ''
 

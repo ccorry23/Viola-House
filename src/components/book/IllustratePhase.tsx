@@ -36,13 +36,14 @@ import { StoryFlowPanel } from './StoryFlowPanel'
 import {
   bookFlow,
   checkPageObjects,
+  pageClothing,
   pageObjects,
   pageSetting,
   paintPageWithChecks,
   recheckPage,
 } from '@/lib/objects/client'
 import { sceneLabel, sceneOf } from '@/lib/objects/flow'
-import { movePageToScene } from '@/lib/db/dexie'
+import { acknowledgePrevPage, movePageToScene } from '@/lib/db/dexie'
 import type { ObjectCheck } from '@/lib/types'
 
 export function IllustratePhase({
@@ -197,10 +198,34 @@ function CastPanel({
 }) {
   const cast = book.cast ?? []
   const [open, setOpen] = useState(cast.length > 0)
+  const [makingAll, setMakingAll] = useState<string | null>(null)
+  const needPictures = cast.filter((m) => m.name.trim() && !m.image)
+  const suggestedCount = cast.filter((m) => m.suggested).length
 
   async function add() {
     await addCastMember(book.id)
     setOpen(true)
+  }
+
+  // One click to draw every character that still has no reference picture
+  // (usually the ones the story read suggested), one after another.
+  async function makeAll() {
+    for (const m of needPictures) {
+      setMakingAll(m.name)
+      try {
+        const fresh = await db.books.get(book.id)
+        const blob = await generateCharacterImage(
+          fresh?.style ?? book.style,
+          m.name.trim(),
+          (m.description ?? '').trim()
+        )
+        await setCastMemberImage(book.id, m.id, blob)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : `Could not draw ${m.name}`)
+        break
+      }
+    }
+    setMakingAll(null)
   }
 
   return (
@@ -212,7 +237,9 @@ function CastPanel({
         <span>
           <span className="font-display text-base font-semibold">
             Your characters{' '}
-            <span className="text-sm font-normal text-muted">(optional)</span>
+            <span className="text-sm font-normal text-muted">
+              {suggestedCount ? `(${suggestedCount} suggested from your story)` : '(optional)'}
+            </span>
           </span>
           <span className="mt-0.5 block text-sm text-muted">
             Add a picture for any character who shows up on several pages —
@@ -225,6 +252,23 @@ function CastPanel({
 
       {open && (
         <div className="mt-4">
+          {needPictures.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1">
+                {needPictures.length} character{needPictures.length > 1 ? 's have' : ' has'} no
+                picture yet, so they may look different on every page.
+              </span>
+              <button
+                onClick={makeAll}
+                disabled={!canGenerate || makingAll !== null}
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg disabled:opacity-50"
+              >
+                {makingAll
+                  ? `Drawing ${makingAll}…`
+                  : `🎨 Make their pictures (${needPictures.length} × ~7¢)`}
+              </button>
+            </div>
+          )}
           {cast.length > 0 && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {cast.map((member) => (
@@ -306,7 +350,25 @@ function CastCard({
   }
 
   return (
-    <div className="rounded-xl border border-border bg-background p-3">
+    <div
+      className={cn(
+        'rounded-xl border bg-background p-3',
+        member.suggested ? 'border-[color:var(--warn)]' : 'border-border'
+      )}
+    >
+      {member.suggested && (
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="rounded-full bg-[color:var(--warn)]/12 px-2 py-0.5 text-[10px] font-semibold text-[color:var(--warn)]">
+            Suggested from your story
+          </span>
+          <button
+            onClick={() => patchCastMember(book.id, member.id, { suggested: false })}
+            className="text-xs font-semibold text-accent underline"
+          >
+            ✓ Looks right
+          </button>
+        </div>
+      )}
       <div className="flex gap-3">
         <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-2">
           {url ? (
@@ -846,6 +908,7 @@ function PageCard({
   // until she accepts, so a bad change can't destroy a picture she liked.
   const [candidate, setCandidate] = useState<Blob | null>(null)
   const [candidateCheck, setCandidateCheck] = useState<ObjectCheck | undefined>()
+  const [candidatePrevAt, setCandidatePrevAt] = useState<number | undefined>()
   const candidateUrl = useBlobUrl(candidate)
   const [status, setStatus] = useState<string | null>(null)
   const [noteOpen, setNoteOpen] = useState(Boolean(page.sceneNote))
@@ -855,6 +918,16 @@ function PageCard({
   const flow = bookFlow(book, pages)
   const here = flow ? sceneOf(flow, page.index) : null
   const shows = flow?.pages[page.index]?.shows
+  // Continuity chain: this page was painted to follow the page before it (same
+  // scene). If that page has been repainted since, this one may not match.
+  const prevPage = pages.find((p) => p.index === page.index - 1)
+  const prevSameScene =
+    flow && here && prevPage ? sceneOf(flow, prevPage.index)?.scene.id === here.scene.id : false
+  const prevChanged =
+    prevSameScene &&
+    page.paintedWithPrevAt !== undefined &&
+    prevPage?.imageAt !== undefined &&
+    prevPage.imageAt > page.paintedWithPrevAt
   const [suggestOpen, setSuggestOpen] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [busy, setBusy] = useState(false)
@@ -881,6 +954,8 @@ function PageCard({
         imageStatus: 'ready',
         imageSource: 'ai',
         objectCheck: res.check,
+        imageAt: Date.now(),
+        paintedWithPrevAt: res.paintedWithPrevAt,
       })
     } catch (e) {
       await patchPage(page.id, { imageStatus: 'error' })
@@ -906,6 +981,7 @@ function PageCard({
       })
       setCandidate(res.image)
       setCandidateCheck(res.check)
+      setCandidatePrevAt(res.paintedWithPrevAt)
     } catch (e) {
       handleError(e)
     } finally {
@@ -941,6 +1017,7 @@ function PageCard({
         objectsHere
       )
       setCandidate(blob)
+      setCandidatePrevAt(page.paintedWithPrevAt)
       setStatus('Checking the picture…')
       try {
         const { check: c } = await checkPageObjects(
@@ -948,7 +1025,8 @@ function PageCard({
           page,
           blob,
           objectsHere,
-          pageSetting(freshBook, pages, page)
+          pageSetting(freshBook, pages, page),
+          pageClothing(freshBook, pages, page)
         )
         setCandidateCheck(c)
       } catch {
@@ -964,7 +1042,7 @@ function PageCard({
 
   async function acceptCandidate() {
     if (!candidate) return
-    await setPageImageWithHistory(page.id, candidate, 'ai', candidateCheck)
+    await setPageImageWithHistory(page.id, candidate, 'ai', candidateCheck, candidatePrevAt)
     setCandidate(null)
     setCandidateCheck(undefined)
     setInstruction('')
@@ -975,6 +1053,7 @@ function PageCard({
   function keepCurrent() {
     setCandidate(null)
     setCandidateCheck(undefined)
+    setCandidatePrevAt(undefined)
     toast('Kept your current picture')
   }
 
@@ -989,7 +1068,7 @@ function PageCard({
       toast.error('Please choose an image file')
       return
     }
-    await setPageImageWithHistory(page.id, file, 'upload')
+    await setPageImageWithHistory(page.id, file, 'upload', undefined, undefined)
     toast.success(`Page ${page.index + 1} illustration added`)
   }
 
@@ -1169,6 +1248,33 @@ function PageCard({
               </>
             )}
           </p>
+        )}
+
+        {hasImage && prevChanged && !working && (
+          <div className="mt-2 rounded-lg border border-[color:var(--warn)] bg-[color:var(--warn)]/8 px-3 py-2 text-xs">
+            <p className="font-semibold text-[color:var(--warn)]">
+              Page {page.index} was repainted after this picture was made.
+            </p>
+            <p className="mt-0.5 text-muted">
+              They’re in the same scene, so this page may not match it anymore (room,
+              light, clothes).
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                onClick={() => startOver()}
+                disabled={!canGenerate}
+                className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-accent-fg disabled:opacity-50"
+              >
+                🔄 Repaint to match
+              </button>
+              <button
+                onClick={() => acknowledgePrevPage(page.id, prevPage!.imageAt!)}
+                className="rounded-lg border border-border px-3 py-1.5 font-semibold hover:bg-surface-2"
+              >
+                It still matches
+              </button>
+            </div>
+          </div>
         )}
 
         {hasImage && check?.status === 'flag' && !working && (
@@ -1379,6 +1485,8 @@ function GenerateAll({
             imageStatus: 'ready',
             imageSource: 'ai',
             objectCheck: res.check,
+            imageAt: Date.now(),
+            paintedWithPrevAt: res.paintedWithPrevAt,
           })
         } catch (e) {
           await patchPage(page.id, { imageStatus: 'error' })

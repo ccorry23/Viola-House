@@ -50,6 +50,8 @@ export interface CastMember {
   /** The character's reference image (drawn, uploaded, or generated). */
   image?: Blob
   imageHistory?: Blob[]
+  /** Proposed by the story read (a recurring character) and not yet reviewed. */
+  suggested?: boolean
 }
 
 /**
@@ -92,6 +94,9 @@ export interface StoryScene {
   time?: string
   /** Who is there. */
   characters?: string[]
+  /** What the characters wear in this scene when the story calls for it
+   *  ("Max in blue pajamas"); empty = their usual outfit. */
+  clothing?: string
   /** One line on what happens in this scene. */
   summary?: string
   /** 0-based page indexes in this scene, in order. */
@@ -109,9 +114,11 @@ export interface StoryFlow {
   signature: string
   scannedAt: number
   scenes: StoryScene[]
-  /** Per page (by index): what the picture should show, and which story
-   *  objects are physically in it (by registry name). */
-  pages: { shows: string; objects: string[] }[]
+  /** Per page (by index): what the picture should show, which story objects
+   *  are physically in it (by registry name), and who is in the picture. */
+  pages: { shows: string; objects: string[]; characters?: string[] }[]
+  /** Which version of the story read produced this (see FLOW_VERSION). */
+  version?: number
   /** The author adjusted scenes; an automatic re-read won't overwrite it. */
   edited?: boolean
 }
@@ -207,6 +214,8 @@ export interface Book {
   objectScan?: { signature: string; scannedAt: number }
   /** Where and when each page happens, read from the whole story. */
   storyFlow?: StoryFlow
+  /** Names of suggested characters the author removed, so they don't come back. */
+  dismissedCast?: string[]
   /** Names of suggested objects the author deleted, so a re-scan won't re-add them. */
   dismissedObjects?: string[]
   /** Auto-regenerate (up to 2 times) when the object check flags a page.
@@ -235,6 +244,12 @@ export interface Page {
   sceneNote?: string
   /** Story-object consistency check for the current image (AI images only). */
   objectCheck?: ObjectCheck
+  /** When the current image was set (for continuity warnings). */
+  imageAt?: number
+  /** `imageAt` of the previous page's picture this one was painted from (when
+   *  it was used as a same-scene reference). If that page changes later, this
+   *  page may no longer match it. */
+  paintedWithPrevAt?: number
   updatedAt: number
 }
 
