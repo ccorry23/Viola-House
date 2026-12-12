@@ -4,6 +4,7 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { patchStoryScene } from '@/lib/db/dexie'
 import { currentSignature, scanStoryFlow } from '@/lib/objects/client'
+import { FLOW_VERSION } from '@/lib/objects/flow'
 import type { Book, Page, StoryScene } from '@/lib/types'
 
 /**
@@ -70,6 +71,13 @@ export function StoryFlowPanel({
 
       {open && (
         <div className="mt-3 space-y-3">
+          {fits && flow!.edited && (flow!.version ?? 1) < FLOW_VERSION && (
+            <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs">
+              New: the story read can now find each scene’s clothes and who is on
+              each page. Read the flow again to get them (this replaces your scene
+              changes).
+            </p>
+          )}
           {fits && stale && flow!.edited && (
             <p className="rounded-lg bg-[color:var(--warn)]/12 px-3 py-2 text-xs text-[color:var(--warn)]">
               Your story text changed since you adjusted these scenes. They’re still
@@ -88,7 +96,7 @@ export function StoryFlowPanel({
           {fits &&
             flow!.scenes.map((sc, i) => (
               <SceneRow
-                key={`${sc.id}:${sc.setting}|${sc.time ?? ''}`}
+                key={`${sc.id}:${sc.setting}|${sc.time ?? ''}|${sc.clothing ?? ''}`}
                 book={book}
                 scene={sc}
                 number={i + 1}
@@ -110,6 +118,7 @@ export function StoryFlowPanel({
 function SceneRow({ book, scene, number }: { book: Book; scene: StoryScene; number: number }) {
   const [setting, setSetting] = useState(scene.setting)
   const [time, setTime] = useState(scene.time ?? '')
+  const [clothing, setClothing] = useState(scene.clothing ?? '')
   const first = Math.min(...scene.pages) + 1
   const last = Math.max(...scene.pages) + 1
   return (
@@ -140,6 +149,14 @@ function SceneRow({ book, scene, number }: { book: Book; scene: StoryScene; numb
           className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-accent"
         />
       </div>
+      <input
+        value={clothing}
+        onChange={(e) => setClothing(e.target.value)}
+        onBlur={() => clothing.trim() !== (scene.clothing ?? '') && patchStoryScene(book.id, scene.id, { clothing: clothing.trim() })}
+        placeholder="Clothes, if not everyday (optional), e.g. Max in blue pajamas"
+        aria-label={`Scene ${number} clothes`}
+        className="mt-1.5 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-accent"
+      />
       {scene.summary && <p className="mt-1 text-[11px] text-muted">{scene.summary}</p>}
     </div>
   )

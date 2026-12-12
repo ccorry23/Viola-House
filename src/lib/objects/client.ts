@@ -2,9 +2,12 @@
 
 import { db, patchPage } from '@/lib/db/dexie'
 import { compactImage, generatePageImage } from '@/lib/images/client'
-import type { Book, ObjectCheck, Page, StoryFlow, StoryObject } from '@/lib/types'
+import type { Book, CastMember, ObjectCheck, Page, StoryFlow, StoryObject } from '@/lib/types'
 import {
+  castForPage,
+  FLOW_VERSION,
   flowUsable,
+  sameCharacter,
   objectsForFlowPage,
   sceneLabel,
   sceneOf,
@@ -65,6 +68,18 @@ export function pageObjects(book: Book, pages: Page[], page: Page): StoryObject[
 export function pageStory(book: Book, pages: Page[], page: Page): StoryContext | undefined {
   const flow = bookFlow(book, pages)
   return (flow && storyContext(flow, page.index)) || undefined
+}
+
+/** The cast references this page should carry (see castForPage). */
+export function pageCast(book: Book, pages: Page[], page: Page): CastMember[] {
+  return castForPage(book.cast, bookFlow(book, pages), page)
+}
+
+/** What characters wear in this page's scene, when the story calls for it. */
+export function pageClothing(book: Book, pages: Page[], page: Page): string {
+  const flow = bookFlow(book, pages)
+  const here = flow && sceneOf(flow, page.index)
+  return here?.scene.clothing?.trim() ?? ''
 }
 
 /** "the family kitchen at home, evening" for the page's scene, if known. */
@@ -184,8 +199,16 @@ export async function scanStoryFlow(bookId: string, force = false): Promise<bool
   )
   if (!pages.length) return false
   const res = await callObjects<{
-    scenes: { setting: string; time: string; characters: string[]; summary: string; pages: number[] }[]
-    pages: { shows: string; objects: string[] }[]
+    scenes: {
+      setting: string
+      time: string
+      characters: string[]
+      clothing?: string
+      summary: string
+      pages: number[]
+    }[]
+    pages: { shows: string; objects: string[]; characters?: string[] }[]
+    characters?: { name: string; description: string }[]
   }>({
     mode: 'flow',
     pages: pages.map((p) => p.text),
@@ -200,18 +223,34 @@ export async function scanStoryFlow(bookId: string, force = false): Promise<bool
       setting: sc.setting,
       time: sc.time || undefined,
       characters: sc.characters,
+      clothing: sc.clothing || undefined,
       summary: sc.summary || undefined,
       pages: sc.pages,
     })),
     pages: res.pages,
+    version: FLOW_VERSION,
   }
   await db.transaction('rw', db.books, async () => {
     const fresh = await db.books.get(bookId)
     if (!fresh) return
     if (fresh.storyFlow?.edited && !force) return
-    await db.books.put({ ...fresh, storyFlow: flow, updatedAt: Date.now() })
+    // Recurring characters nobody has added yet become suggestions in "Your
+    // characters", with a description ready for their reference picture.
+    const cast = [...(fresh.cast ?? [])]
+    const gone = fresh.dismissedCast ?? []
+    for (const c of res.characters ?? []) {
+      if (cast.some((m) => sameCharacter(m.name, c.name))) continue
+      if (gone.some((n) => sameCharacter(n, c.name))) continue
+      cast.push({ id: crypto.randomUUID(), name: c.name, description: c.description, suggested: true })
+    }
+    await db.books.put({ ...fresh, storyFlow: flow, cast, updatedAt: Date.now() })
   })
   return true
+}
+
+/** Should this book's story be read (again) automatically? */
+export function flowNeedsRead(book: Book): boolean {
+  return !book.storyFlow?.edited && (book.storyFlow?.version ?? 1) < FLOW_VERSION
 }
 
 /** Objects first (so the flow can say which are on each page), then the flow. */
@@ -244,7 +283,8 @@ export async function checkPageObjects(
   page: Page,
   image: Blob,
   objects: StoryObject[],
-  setting = ''
+  setting = '',
+  clothing = ''
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
   const characters = pageCharacters(book, page)
   const names = [...characters, ...objects.map((o) => o.name)]
@@ -266,6 +306,7 @@ export async function checkPageObjects(
     pageText: page.text,
     characters,
     setting,
+    clothing,
     sceneNote: page.sceneNote ?? '',
     objects: objs,
     cover,
@@ -296,26 +337,30 @@ export async function paintPageWithChecks(
   bookId: string,
   page: Page,
   opts: { emphasis?: string[]; autoFix?: boolean; onStatus?: (s: string) => void } = {}
-): Promise<{ image: Blob; check?: ObjectCheck }> {
+): Promise<{ image: Blob; check?: ObjectCheck; paintedWithPrevAt?: number }> {
   const book = await db.books.get(bookId)
   if (!book) throw new Error('Book not found')
   const pages = await db.pages.where('bookId').equals(bookId).toArray()
   const objects = pageObjects(book, pages, page)
   const story = pageStory(book, pages, page)
   const setting = pageSetting(book, pages, page)
+  const clothing = pageClothing(book, pages, page)
+  const cast = pageCast(book, pages, page)
   // The previous page's picture keeps a scene continuous (same room, light,
   // clothes) — only when it's in the same scene and already painted.
-  const previousImage = story?.previousSameScene
-    ? pages.find((p) => p.index === page.index - 1)?.image
-    : undefined
+  const prev = story?.previousSameScene ? pages.find((p) => p.index === page.index - 1) : undefined
+  const previousImage = prev?.image
+  // Remember which version of the previous picture this one followed, so a
+  // later repaint of that page can flag this one as possibly out of step.
+  const paintedWithPrevAt = previousImage ? (prev?.imageAt ?? prev?.updatedAt) : undefined
   const autoFix = opts.autoFix ?? book.autoFixObjects !== false
   let emphasis = opts.emphasis ?? []
-  let last: { image: Blob; check?: ObjectCheck } | null = null
+  let last: { image: Blob; check?: ObjectCheck; paintedWithPrevAt?: number } | null = null
   const tries = autoFix ? 1 + AUTO_FIX_TRIES : 1
 
   for (let attempt = 0; attempt < tries; attempt++) {
     if (attempt > 0) opts.onStatus?.(`Fixing the picture (try ${attempt + 1} of ${tries})…`)
-    const image = await generatePageImage(book.style, page.text, book.cast ?? [], {
+    const image = await generatePageImage(book.style, page.text, cast, {
       objects,
       sceneNote: page.sceneNote,
       emphasis,
@@ -324,12 +369,12 @@ export async function paintPageWithChecks(
     })
     opts.onStatus?.('Checking the picture…')
     try {
-      const { check, issues } = await checkPageObjects(book, page, image, objects, setting)
-      last = { image, check }
+      const { check, issues } = await checkPageObjects(book, page, image, objects, setting, clothing)
+      last = { image, check, paintedWithPrevAt }
       if (check.status === 'pass') return last
       emphasis = issues.map((i) => i.fix || i.problem).filter(Boolean)
     } catch {
-      return { image }
+      return { image, paintedWithPrevAt }
     }
   }
   return last!
@@ -347,7 +392,8 @@ export async function recheckPage(bookId: string, pageId: string): Promise<Objec
     page,
     page.image,
     objects,
-    pageSetting(book, pages, page)
+    pageSetting(book, pages, page),
+    pageClothing(book, pages, page)
   )
   await patchPage(pageId, { objectCheck: check })
   return check
