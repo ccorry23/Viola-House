@@ -317,6 +317,7 @@ export async function checkPageObjects(
     check: {
       status: res.pass ? 'pass' : 'flag',
       issues: res.issues.map((i) => (i.object ? `${i.object}: ${i.problem}` : i.problem)),
+      fixes: res.issues.map((i) => i.fix || i.problem).filter(Boolean),
       objects: names,
       checkedAt: Date.now(),
     },
