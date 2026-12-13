@@ -1,7 +1,7 @@
 'use client'
 
-import { db, patchPage } from '@/lib/db/dexie'
-import { compactImage, generatePageImage } from '@/lib/images/client'
+import { db, patchPage, patchStoryObject, setPageImageWithHistory } from '@/lib/db/dexie'
+import { compactImage, generatePageImage, refineImage } from '@/lib/images/client'
 import type { Book, CastMember, ObjectCheck, Page, StoryFlow, StoryObject } from '@/lib/types'
 import {
   castForPage,
@@ -398,6 +398,78 @@ export async function recheckPage(bookId: string, pageId: string): Promise<Objec
   )
   await patchPage(pageId, { objectCheck: check })
   return check
+}
+
+/** Pages whose (AI) picture shows this story object — the ones a fix would edit. */
+export function pagesWithObject(book: Book, pages: Page[], objectId: string): Page[] {
+  return [...pages]
+    .sort((a, b) => a.index - b.index)
+    .filter(
+      (p) =>
+        p.image &&
+        p.imageSource !== 'upload' &&
+        pageObjects(book, pages, p).some((o) => o.id === objectId)
+    )
+}
+
+/**
+ * Fix one thing about a story object on every page that shows it ("the
+ * stairs lead straight into the slide — no fence at the top"): each picture
+ * is edited, not repainted, so everything else stays; every page keeps an
+ * Undo. With `remember`, the fix is added to the object's locked
+ * description so future pages come out right.
+ */
+export async function fixObjectOnAllPages(
+  bookId: string,
+  objectId: string,
+  fix: string,
+  opts: { remember?: boolean; onProgress?: (done: number, total: number) => void } = {}
+): Promise<{ fixed: number; failed: number }> {
+  const text = fix.trim().replace(/[.!?]*$/, '.')
+  let book = await db.books.get(bookId)
+  const object = book?.objects?.find((o) => o.id === objectId)
+  if (!book || !object || !text) return { fixed: 0, failed: 0 }
+  if (opts.remember && !object.description.includes(text)) {
+    await patchStoryObject(bookId, objectId, {
+      description: `${object.description.trim()} ${text}`.trim(),
+      suggested: false,
+    })
+    book = (await db.books.get(bookId)) ?? book
+  }
+  const pages = await db.pages.where('bookId').equals(bookId).toArray()
+  const targets = pagesWithObject(book, pages, objectId)
+  const flow = bookFlow(book, pages)
+  const newAt = new Map<number, number>()
+  let fixed = 0
+  let failed = 0
+  for (const [i, p] of targets.entries()) {
+    opts.onProgress?.(i, targets.length)
+    try {
+      const blob = await refineImage(
+        book.style,
+        p.image!,
+        `Fix only this and keep everything else exactly the same: ${text}`,
+        pageObjects(book, pages, p)
+      )
+      await setPageImageWithHistory(p.id, blob, 'ai', undefined, p.paintedWithPrevAt)
+      const saved = await db.pages.get(p.id)
+      if (saved?.imageAt) newAt.set(p.index, saved.imageAt)
+      fixed++
+    } catch {
+      failed++
+    }
+  }
+  opts.onProgress?.(targets.length, targets.length)
+  // Pages fixed together still match each other: don't warn that the page
+  // before changed when it got the very same fix.
+  for (const p of targets) {
+    const prevAt = newAt.get(p.index - 1)
+    if (!prevAt || !newAt.has(p.index) || !flow) continue
+    const a = sceneOf(flow, p.index - 1)
+    const b = sceneOf(flow, p.index)
+    if (a && b && a.scene.id === b.scene.id) await patchPage(p.id, { paintedWithPrevAt: prevAt })
+  }
+  return { fixed, failed }
 }
 
 export { ObjectsError }
