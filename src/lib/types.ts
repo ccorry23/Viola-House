@@ -137,6 +137,10 @@ export interface Place {
   /** Locked layout: fixed furniture/features, where each sits, sizes next to
    *  the characters, colours, materials and textures, windows, doors, lights. */
   layout: string
+  /** Everything in this place (furniture, props, decor), as a closed list:
+   *  pages set here may show only these, unless the page text brings in
+   *  something new. */
+  items?: string[]
   /** Reference picture of this place. */
   image?: Blob
   /** Page (0-based) the reference picture came from. */

@@ -59,7 +59,7 @@ interface Body {
   /** For 'page': the previous page of the same scene, as a reference. */
   previousPage?: { b64: string; mime?: string }
   /** For 'page': the place it's set in (locked layout + reference picture). */
-  place?: { name: string; layout: string; imageB64?: string; mime?: string }
+  place?: { name: string; layout: string; items?: string[]; imageB64?: string; mime?: string }
 }
 
 /** Never send more reference pictures than the model handles well. */
@@ -156,7 +156,15 @@ export async function POST(req: NextRequest) {
               hasCover: Boolean(body.referenceImageB64),
               story: body.story,
               hasPreviousPage: Boolean(previousPage),
-              place: place ? { name: place.name, layout: place.layout ?? '' } : undefined,
+              place: place
+                ? {
+                    name: place.name,
+                    layout: place.layout ?? '',
+                    items: Array.isArray(place.items)
+                      ? place.items.filter((i) => typeof i === 'string').slice(0, 25)
+                      : [],
+                  }
+                : undefined,
               hasPlaceImage: Boolean(placeImage),
             })
 

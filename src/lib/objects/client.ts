@@ -92,18 +92,27 @@ export function placeFor(book: Book, pages: Page[], page: Page, previousUsed: bo
     place.image &&
     place.fromPage !== page.index &&
     !(previousUsed && place.fromPage === page.index - 1)
-  return { name: place.name, layout: place.layout, image: sendImage ? place.image : undefined }
+  return {
+    name: place.name,
+    layout: place.layout,
+    items: place.items ?? [],
+    image: sendImage ? place.image : undefined,
+  }
 }
 
 /** Ask the vision model to write down a place's layout from a picture of it. */
-export async function describePlace(name: string, image: Blob, objects: string[]): Promise<string> {
-  const res = await callObjects<{ layout: string }>({
+export async function describePlace(
+  name: string,
+  image: Blob,
+  objects: string[]
+): Promise<{ layout: string; items: string[] }> {
+  const res = await callObjects<{ layout: string; items?: string[] }>({
     mode: 'place',
     name,
     objects,
     image: await compactImage(image, 1024),
   })
-  return res.layout ?? ''
+  return { layout: res.layout ?? '', items: res.items ?? [] }
 }
 
 /**
@@ -129,10 +138,10 @@ export async function adoptPlaceReference(bookId: string, pageId: string): Promi
   }
   if (existing?.image) return
   const objects = pageObjects(book, pages, page).map((o) => o.name)
-  let layout = existing?.layout ?? ''
+  let described: { layout: string; items: string[] } | null = null
   if (!existing?.edited) {
     try {
-      layout = (await describePlace(here.scene.setting, page.image, objects)) || layout
+      described = await describePlace(here.scene.setting, page.image, objects)
     } catch {
       // The picture still works as the reference without a written layout.
     }
@@ -141,7 +150,7 @@ export async function adoptPlaceReference(bookId: string, pageId: string): Promi
     image: page.image,
     fromPage: page.index,
     source: 'page',
-    ...(existing?.edited ? {} : { layout }),
+    ...(described ? { layout: described.layout || existing?.layout || '', items: described.items } : {}),
   })
 }
 
@@ -152,16 +161,14 @@ export async function setPlaceFromPage(bookId: string, setting: string, pageInde
   const page = pages.find((p) => p.index === pageIndex)
   if (!book || !page?.image) return
   const existing = (book.places ?? []).find((p) => placeKey(p.name) === placeKey(setting))
-  let layout = existing?.layout ?? ''
-  if (!existing?.edited) {
-    layout =
-      (await describePlace(setting, page.image, pageObjects(book, pages, page).map((o) => o.name))) || layout
-  }
+  const described = existing?.edited
+    ? null
+    : await describePlace(setting, page.image, pageObjects(book, pages, page).map((o) => o.name))
   await savePlace(bookId, setting, {
     image: page.image,
     fromPage: pageIndex,
     source: 'page',
-    ...(existing?.edited ? {} : { layout }),
+    ...(described ? { layout: described.layout || existing?.layout || '', items: described.items } : {}),
   })
 }
 
@@ -388,7 +395,7 @@ export async function checkPageObjects(
   objects: StoryObject[],
   setting = '',
   clothing = '',
-  place?: { name: string; layout: string; image?: Blob }
+  place?: { name: string; layout: string; items?: string[]; image?: Blob }
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
   const characters = pageCharacters(book, page)
   const names = [...characters, ...objects.map((o) => o.name)]
@@ -415,6 +422,7 @@ export async function checkPageObjects(
       ? {
           name: place.name,
           layout: place.layout,
+          items: place.items ?? [],
           image: place.image ? await compactImage(place.image, 768) : undefined,
         }
       : undefined,

@@ -115,7 +115,9 @@ export function storyContextClause(ctx: StoryContext, previousImageRef?: number)
     bits.push(
       `Image ${previousImageRef} is the PREVIOUS page of this same scene: continue from it — the same ` +
         'place, room, lighting, time of day and the same clothes — changing the moment and the ' +
-        'characters’ actions, not the setting. Do not copy its exact composition.'
+        'characters’ actions, not the setting. Do not copy its exact composition. ' +
+        'Do not add any object, furniture, toy or decoration that is not in it unless this page\u2019s ' +
+        'text brings it in.'
     )
   }
   if (ctx.elsewhere.length) {
@@ -210,7 +212,10 @@ export function placeForPage<T extends { name: string }>(
  * The paragraph that locks a place's look. `imageRef` is the 1-based position
  * of its reference picture in the request, when it was sent.
  */
-export function placeClause(place: { name: string; layout: string }, imageRef?: number): string {
+export function placeClause(
+  place: { name: string; layout: string; items?: string[] },
+  imageRef?: number
+): string {
   const bits = [`PLACE — ${place.name.trim()} looks the same every time the book shows it.`]
   if (imageRef) {
     bits.push(
@@ -222,5 +227,15 @@ export function placeClause(place: { name: string; layout: string }, imageRef?: 
     )
   }
   if (place.layout.trim()) bits.push(`Layout to keep: ${place.layout.trim()}`)
+  const items = (place.items ?? []).map((i) => i.trim()).filter(Boolean)
+  if (items.length || imageRef) {
+    bits.push(
+      'STRICT: this place contains ONLY ' +
+        (items.length ? `these things: ${items.join('; ')}.` : 'what its reference picture shows.') +
+        ' Do NOT add any other furniture, toys, decorations, plants, pictures or props \u2014 nothing new ' +
+        'appears in this place unless THIS page\u2019s text brings it in (then add only that one thing). ' +
+        'Do not remove or swap anything either; if part of the place is out of view, that\u2019s fine.'
+    )
+  }
   return bits.join(' ')
 }

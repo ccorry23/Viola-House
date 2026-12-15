@@ -26,6 +26,17 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Places are a closed list (no new objects)**: the place description now
+  also returns `items` — everything visible in the place (furniture, toys,
+  books, plants, wall art, props) with colour and position — saved as
+  `Place.items`. `placeClause` adds a STRICT rule: the place contains ONLY
+  those things; nothing new unless THIS page's text brings it in (then only
+  that); nothing removed or swapped. The previous-page reference got the same
+  "no new objects" rule. The check flags any new noticeable object not in the
+  list/reference that the text didn't bring in. Story flow panel shows the
+  list ("Only these things appear here"), editable one per line (`edited`).
+  Also fixed: the place section could show a duplicate layout box after the
+  layout arrived (now remounts the whole section on change).
 - **Places keep their look; objects keep size, position and texture**:
   - `book.places` (`Place`: name = scene setting, locked `layout` text,
     reference `image`, `fromPage`, `edited`). The first page painted in a

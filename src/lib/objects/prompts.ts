@@ -64,7 +64,7 @@ export function buildCheckPrompt(
   characters: string[] = [],
   setting = '',
   clothing = '',
-  place?: { name: string; layout: string; hasImage: boolean }
+  place?: { name: string; layout: string; hasImage: boolean; items?: string[] }
 ): string {
   const placeRef = place?.hasImage ? (hasCover ? 2 : 1) : 0
   let ref = (hasCover ? 2 : 1) + (placeRef ? 1 : 0)
@@ -97,9 +97,12 @@ export function buildCheckPrompt(
       ? `PLACE: this page is in ${place.name}` +
         (placeRef ? ` (image ${placeRef} shows it as already drawn in the book)` : '') +
         (place.layout.trim() ? `. Its locked layout: ${place.layout.trim()}` : '') +
+        (place.items?.length ? `. It contains ONLY: ${place.items.join('; ')}` : '') +
         '. Flag clear changes to the place itself: furniture or fixed features moved to a different ' +
         'wall or side, missing or added, clearly different wall/floor colours or textures, a different ' +
         'window/door arrangement, or something clearly much bigger or smaller next to the characters. ' +
+        'Also flag any NEW noticeable object (furniture, toy, decoration, plant, picture, prop) that is ' +
+        'not in this place\u2019s list or reference picture, unless this page\u2019s text brings it in. ' +
         'A different camera angle is fine.'
       : '',
     'SCENE: flag a picture that clearly contradicts the time of day, season or weather the text ' +
@@ -189,7 +192,13 @@ export function buildPlacePrompt(name: string, objects: string[]): string {
       'size compared with a child, its colours, and its material and texture (e.g. "knotty pine ' +
       'floorboards", "a braided blue rug", "chalky lavender walls"). Also the light sources.',
     objects.length ? `Include these story objects if they are in the picture: ${objects.join(', ')}.` : '',
-    'Write 3\u20136 short, plain sentences, most important first. Return JSON only: {"layout":"..."}',
+    'Write the layout in 3\u20136 short, plain sentences, most important first.',
+    'Then list EVERY distinct thing visible in this place apart from the characters \u2014 furniture, ' +
+      'fixtures, toys, books, plants, pictures on the walls, lamps, rugs, small props \u2014 each as a ' +
+      'short name with its colour and where it is (e.g. "yellow mushroom lamp on the right nightstand", ' +
+      '"stack of three picture books on the floor by the bed"). This becomes the closed list of what ' +
+      'this place contains. At most 25.',
+    'Return JSON only: {"layout":"...","items":["...","..."]}',
   ]
     .filter(Boolean)
     .join('\n\n')

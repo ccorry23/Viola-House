@@ -109,7 +109,7 @@ export interface PageExtras {
   hasPreviousPage?: boolean
   /** The place this page is set in (locked layout), and whether its
    *  reference picture is sent (after the previous page). */
-  place?: { name: string; layout: string }
+  place?: { name: string; layout: string; items?: string[] }
   hasPlaceImage?: boolean
 }
 
