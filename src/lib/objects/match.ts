@@ -15,10 +15,13 @@ export const MAX_OBJECT_REFS = 4
  * slide two pages later.
  */
 export const OBJECT_BASELINE_RULES =
-  'Story objects keep ONE design for the whole book: the same shape, size, proportions, colour and ' +
-  'material on every page. Enclosed stays enclosed, open stays open, tall stays tall, winding stays ' +
-  'winding. Characters relate to an object the same way the cover and the story establish (inside it, ' +
-  'on top of it, beside it) unless this page’s text clearly says otherwise.'
+  'Story objects keep ONE design for the whole book: the same shape, proportions, colours, material ' +
+  'and surface texture on every page, and the same SIZE next to the characters (a slide twice as tall ' +
+  'as Max stays twice as tall as Max). Things that don\u2019t move (furniture, play equipment, ' +
+  'buildings) stay in the same place within their setting. Enclosed stays enclosed, open stays open, ' +
+  'tall stays tall, winding stays winding. Characters relate to an object the same way the cover and ' +
+  'the story establish (inside it, on top of it, beside it) unless this page\u2019s text clearly ' +
+  'says otherwise.'
 
 /** Every page also gets this, so cover objects stay put even before a scan. */
 export const COVER_OBJECT_RULE =

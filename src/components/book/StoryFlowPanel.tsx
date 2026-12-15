@@ -3,9 +3,17 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { patchStoryScene } from '@/lib/db/dexie'
-import { currentSignature, scanStoryFlow } from '@/lib/objects/client'
-import { FLOW_VERSION } from '@/lib/objects/flow'
+import {
+  currentSignature,
+  describePlace,
+  savePlace,
+  scanStoryFlow,
+  setPlaceFromPage,
+} from '@/lib/objects/client'
+import { FLOW_VERSION, placeKey } from '@/lib/objects/flow'
 import type { Book, Page, StoryScene } from '@/lib/types'
+import { useBlobUrl } from '@/lib/hooks/useBlobUrl'
+import { ZoomableImage } from './ImageZoom'
 
 /**
  * Story flow: where and when each page happens, read from the whole story in
@@ -100,6 +108,8 @@ export function StoryFlowPanel({
                 book={book}
                 scene={sc}
                 number={i + 1}
+                pages={pages}
+                canUseAI={canUseAI}
               />
             ))}
           <button
@@ -115,7 +125,19 @@ export function StoryFlowPanel({
   )
 }
 
-function SceneRow({ book, scene, number }: { book: Book; scene: StoryScene; number: number }) {
+function SceneRow({
+  book,
+  scene,
+  number,
+  pages,
+  canUseAI,
+}: {
+  book: Book
+  scene: StoryScene
+  number: number
+  pages: Page[]
+  canUseAI: boolean
+}) {
   const [setting, setSetting] = useState(scene.setting)
   const [time, setTime] = useState(scene.time ?? '')
   const [clothing, setClothing] = useState(scene.clothing ?? '')
@@ -158,6 +180,148 @@ function SceneRow({ book, scene, number }: { book: Book; scene: StoryScene; numb
         className="mt-1.5 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-accent"
       />
       {scene.summary && <p className="mt-1 text-[11px] text-muted">{scene.summary}</p>}
+      <PlaceLook book={book} scene={scene} number={number} pages={pages} canUseAI={canUseAI} />
+    </div>
+  )
+}
+
+/**
+ * The locked look of the scene's place: its reference picture (the first page
+ * painted there, or one the author picks) and its written layout. Scenes set
+ * in the same place share one look; it's shown on the first of them.
+ */
+function PlaceLook({
+  book,
+  scene,
+  number,
+  pages,
+  canUseAI,
+}: {
+  book: Book
+  scene: StoryScene
+  number: number
+  pages: Page[]
+  canUseAI: boolean
+}) {
+  const flow = book.storyFlow!
+  const key = placeKey(scene.setting)
+  const place = (book.places ?? []).find((p) => placeKey(p.name) === key)
+  const url = useBlobUrl(place?.image)
+  const [layout, setLayout] = useState(place?.layout ?? '')
+  const [busy, setBusy] = useState(false)
+  if (!key) return null
+
+  const sameScenes = flow.scenes.filter((sc) => placeKey(sc.setting) === key)
+  const firstNumber = flow.scenes.indexOf(sameScenes[0]) + 1
+  if (sameScenes[0]?.id !== scene.id) {
+    return (
+      <p className="mt-1.5 text-[11px] text-muted">
+        Same place as scene {firstNumber}, so it uses that scene’s look.
+      </p>
+    )
+  }
+  const placePages = sameScenes.flatMap((sc) => sc.pages)
+  const pictured = pages
+    .filter((p) => placePages.includes(p.index) && p.image)
+    .sort((a, b) => a.index - b.index)
+
+  async function choosePage(index: number) {
+    setBusy(true)
+    try {
+      await setPlaceFromPage(book.id, scene.setting, index)
+      toast.success(`Page ${index + 1} is now how this place looks`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not use that page')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function upload(file: File | undefined) {
+    if (!file?.type.startsWith('image/')) return
+    setBusy(true)
+    try {
+      let text = place?.layout ?? ''
+      if (!place?.edited && canUseAI) text = (await describePlace(scene.setting, file, []).catch(() => '')) || text
+      await savePlace(book.id, scene.setting, {
+        image: file,
+        source: 'upload',
+        fromPage: undefined,
+        ...(place?.edited ? {} : { layout: text }),
+      })
+      toast.success('Picture added as this place’s look')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 flex gap-3 rounded-lg border border-dashed border-border p-2">
+      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-md bg-surface-2">
+        {url ? (
+          <ZoomableImage src={url} alt={`${scene.setting} look`} label={scene.setting} />
+        ) : (
+          <div className="flex h-full items-center justify-center px-1 text-center text-[10px] text-muted">
+            Set by the first page painted here
+          </div>
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold">
+          How this place looks{' '}
+          <span className="font-normal text-muted">
+            {place?.image
+              ? place.source === 'upload'
+                ? '(your picture)'
+                : `(from page ${(place.fromPage ?? 0) + 1})`
+              : ''}
+          </span>
+        </p>
+        <textarea
+          key={place?.layout ?? ''}
+          defaultValue={place?.layout ?? ''}
+          onChange={(e) => setLayout(e.target.value)}
+          onBlur={() =>
+            layout.trim() !== (place?.layout ?? '') &&
+            savePlace(book.id, scene.setting, { layout: layout.trim(), edited: true })
+          }
+          rows={2}
+          placeholder="Written down from the first picture: what’s where, sizes, colours, textures. You can edit it."
+          aria-label={`Scene ${number} place layout`}
+          className="mt-1 w-full resize-y rounded-md border border-border bg-background px-2 py-1 text-[11px] leading-snug outline-none focus:border-accent"
+        />
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+          {pictured.length > 0 && (
+            <select
+              value=""
+              disabled={busy || !canUseAI}
+              onChange={(e) => e.target.value && choosePage(Number(e.target.value))}
+              aria-label={`Scene ${number} choose look from a page`}
+              className="rounded-md border border-border bg-background px-1.5 py-0.5"
+            >
+              <option value="">{busy ? 'Updating…' : 'Use a different page as the look…'}</option>
+              {pictured.map((p) => (
+                <option key={p.id} value={p.index}>
+                  Page {p.index + 1}
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="cursor-pointer rounded-md border border-border px-1.5 py-0.5 font-semibold hover:bg-surface-2">
+            ↑ Upload
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={busy}
+              onChange={(e) => {
+                upload(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+          </label>
+        </div>
+      </div>
     </div>
   )
 }

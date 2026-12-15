@@ -35,8 +35,10 @@ import { StoryObjectsPanel } from './StoryObjectsPanel'
 import { StoryFlowPanel } from './StoryFlowPanel'
 import { ZoomableImage } from './ImageZoom'
 import {
+  adoptPlaceReference,
   bookFlow,
   checkPageObjects,
+  placeFor,
   pageClothing,
   pageObjects,
   pageSetting,
@@ -967,6 +969,7 @@ function PageCard({
         imageAt: Date.now(),
         paintedWithPrevAt: res.paintedWithPrevAt,
       })
+      adoptPlaceReference(book.id, page.id).catch(() => {})
     } catch (e) {
       await patchPage(page.id, { imageStatus: 'error' })
       handleError(e)
@@ -1051,7 +1054,8 @@ function PageCard({
           blob,
           objectsHere,
           pageSetting(freshBook, pages, page),
-          pageClothing(freshBook, pages, page)
+          pageClothing(freshBook, pages, page),
+          placeFor(freshBook, pages, page, false)
         )
         setCandidateCheck(c)
       } catch {
@@ -1068,6 +1072,7 @@ function PageCard({
   async function acceptCandidate() {
     if (!candidate) return
     await setPageImageWithHistory(page.id, candidate, 'ai', candidateCheck, candidatePrevAt)
+    adoptPlaceReference(book.id, page.id).catch(() => {})
     setCandidate(null)
     setCandidateCheck(undefined)
     setInstruction('')
@@ -1084,6 +1089,7 @@ function PageCard({
 
   async function undo() {
     await undoPageImage(page.id)
+    adoptPlaceReference(book.id, page.id).catch(() => {})
     toast('Went back to the previous picture')
   }
 
@@ -1094,6 +1100,7 @@ function PageCard({
       return
     }
     await setPageImageWithHistory(page.id, file, 'upload', undefined, undefined)
+    adoptPlaceReference(book.id, page.id).catch(() => {})
     toast.success(`Page ${page.index + 1} illustration added`)
   }
 
@@ -1565,6 +1572,7 @@ function GenerateAll({
             imageAt: Date.now(),
             paintedWithPrevAt: res.paintedWithPrevAt,
           })
+          await adoptPlaceReference(book.id, page.id).catch(() => {})
         } catch (e) {
           await patchPage(page.id, { imageStatus: 'error' })
           toast.error(e instanceof Error ? e.message : 'Generation failed')

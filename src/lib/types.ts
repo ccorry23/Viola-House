@@ -123,6 +123,29 @@ export interface StoryFlow {
   edited?: boolean
 }
 
+/**
+ * A place the story happens in (a room, a playground) with a locked look: a
+ * reference picture (the first page painted there, or one the author picks)
+ * and a written layout — what's where, how big, what colours and textures.
+ * Every page set there is painted from it, so the room doesn't rearrange
+ * itself between pages, even when the story comes back to it later.
+ */
+export interface Place {
+  id: string
+  /** The scene setting it belongs to ("Max's bedroom"); matched loosely. */
+  name: string
+  /** Locked layout: fixed furniture/features, where each sits, sizes next to
+   *  the characters, colours, materials and textures, windows, doors, lights. */
+  layout: string
+  /** Reference picture of this place. */
+  image?: Blob
+  /** Page (0-based) the reference picture came from. */
+  fromPage?: number
+  source?: 'page' | 'upload'
+  /** The author edited the layout text; never overwrite it automatically. */
+  edited?: boolean
+}
+
 /** Result of the after-generation consistency check for one page image. */
 export interface ObjectCheck {
   status: 'pass' | 'flag'
@@ -217,6 +240,8 @@ export interface Book {
   objectScan?: { signature: string; scannedAt: number }
   /** Where and when each page happens, read from the whole story. */
   storyFlow?: StoryFlow
+  /** Locked look of each place in the story (reference picture + layout). */
+  places?: Place[]
   /** Names of suggested characters the author removed, so they don't come back. */
   dismissedCast?: string[]
   /** Names of suggested objects the author deleted, so a re-scan won't re-add them. */

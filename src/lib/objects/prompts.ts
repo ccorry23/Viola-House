@@ -26,8 +26,10 @@ export function buildDetectPrompt(pages: string[], hasCover: boolean, cast: stri
       : 'There is no cover image yet; describe each object from the text, choosing one clear, ' +
         'specific design that fits the story.',
     'For each object write a precise, LOCKED visual description an illustrator can follow on every ' +
-      'page (1–3 sentences): shape, size relative to the characters, proportions, colours, ' +
-      'material, whether it is enclosed or open, straight or winding, and how characters use it ' +
+      'page (1–3 sentences): shape, size measured against the characters (e.g. "twice as tall as ' +
+      'Max"), proportions, colours, material and surface texture, where it stands in its setting if ' +
+      'it doesn\u2019t move (e.g. "at the left end of the playground, next to the swings"), whether ' +
+      'it is enclosed or open, straight or winding, and how characters use it ' +
       '(for example "children ride INSIDE the tube; only their head shows at the exit").',
     'Add "mustNot" rules only when the cover or text clearly establishes something an illustrator ' +
       'might get wrong (for example "never an open slide", "child never rides on top of the tube"). ' +
@@ -61,9 +63,11 @@ export function buildCheckPrompt(
   hasCover: boolean,
   characters: string[] = [],
   setting = '',
-  clothing = ''
+  clothing = '',
+  place?: { name: string; layout: string; hasImage: boolean }
 ): string {
-  let ref = hasCover ? 2 : 1
+  const placeRef = place?.hasImage ? (hasCover ? 2 : 1) : 0
+  let ref = (hasCover ? 2 : 1) + (placeRef ? 1 : 0)
   const list = objects
     .map((o) => {
       const bits = [`- ${o.name}: ${o.description}`]
@@ -89,6 +93,15 @@ export function buildCheckPrompt(
       'text says is there but is missing; an extra prominent person or animal the text does not call ' +
       'for (small background figures in a crowd are fine); or a main character whose expression ' +
       'clearly contradicts the feeling in the text (smiling on an angry or sad page).',
+    place
+      ? `PLACE: this page is in ${place.name}` +
+        (placeRef ? ` (image ${placeRef} shows it as already drawn in the book)` : '') +
+        (place.layout.trim() ? `. Its locked layout: ${place.layout.trim()}` : '') +
+        '. Flag clear changes to the place itself: furniture or fixed features moved to a different ' +
+        'wall or side, missing or added, clearly different wall/floor colours or textures, a different ' +
+        'window/door arrangement, or something clearly much bigger or smaller next to the characters. ' +
+        'A different camera angle is fine.'
+      : '',
     'SCENE: flag a picture that clearly contradicts the time of day, season or weather the text ' +
       'states (daylight on a night page, sunshine on a rainy page).' +
       (setting
@@ -160,6 +173,23 @@ export function buildFlowPrompt(pages: string[], cast: string[], objects: string
       '"characters":[{"name":"...","description":"..."}]} — exactly one entry in "pages" per ' +
       `page, in order (${pages.length} pages).`,
     `The story, page by page:\n${numbered}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/** Describe a place's fixed layout from a picture of it, so it can be locked. */
+export function buildPlacePrompt(name: string, objects: string[]): string {
+  return [
+    `This picture-book illustration shows ${name.trim() || 'a place in the story'}. Write the LOCKED ` +
+      'layout an illustrator must keep every time this place appears: only the permanent things ' +
+      '\u2014 furniture, fixtures, play equipment, buildings, windows, doors, lights, rugs, wall and ' +
+      'floor \u2014 not the characters or anything they carry.',
+    'For each, say where it is (which wall or side, left/right, near/far, what it is next to), its ' +
+      'size compared with a child, its colours, and its material and texture (e.g. "knotty pine ' +
+      'floorboards", "a braided blue rug", "chalky lavender walls"). Also the light sources.',
+    objects.length ? `Include these story objects if they are in the picture: ${objects.join(', ')}.` : '',
+    'Write 3\u20136 short, plain sentences, most important first. Return JSON only: {"layout":"..."}',
   ]
     .filter(Boolean)
     .join('\n\n')
