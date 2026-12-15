@@ -50,7 +50,7 @@ interface CheckBody {
   /** What characters wear in this scene, when the story calls for it. */
   clothing?: string
   /** The place this page is set in, with its reference picture. */
-  place?: { name: string; layout: string; image?: Img }
+  place?: { name: string; layout: string; items?: string[]; image?: Img }
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -199,9 +199,9 @@ export async function POST(req: NextRequest) {
         json: true,
         temperature: 0.2,
       })
-      const parsed = parseJson(raw) as { layout?: unknown } | null
+      const parsed = parseJson(raw) as { layout?: unknown; items?: unknown } | null
       const layout = typeof parsed?.layout === 'string' ? parsed.layout.trim().slice(0, 1200) : ''
-      return NextResponse.json({ layout })
+      return NextResponse.json({ layout, items: strList(parsed?.items, 25) })
     }
 
     if (body.mode === 'check') {
@@ -228,6 +228,7 @@ export async function POST(req: NextRequest) {
                 name: place.name.trim().slice(0, 200),
                 layout: typeof place.layout === 'string' ? place.layout.slice(0, 1200) : '',
                 hasImage: Boolean(place.image?.b64),
+                items: strList(place.items, 25),
               }
             : undefined
         ),

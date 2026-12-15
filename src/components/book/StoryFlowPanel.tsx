@@ -180,7 +180,14 @@ function SceneRow({
         className="mt-1.5 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-accent"
       />
       {scene.summary && <p className="mt-1 text-[11px] text-muted">{scene.summary}</p>}
-      <PlaceLook book={book} scene={scene} number={number} pages={pages} canUseAI={canUseAI} />
+      <PlaceLook
+        key={placeVersion(book, scene)}
+        book={book}
+        scene={scene}
+        number={number}
+        pages={pages}
+        canUseAI={canUseAI}
+      />
     </div>
   )
 }
@@ -208,6 +215,7 @@ function PlaceLook({
   const place = (book.places ?? []).find((p) => placeKey(p.name) === key)
   const url = useBlobUrl(place?.image)
   const [layout, setLayout] = useState(place?.layout ?? '')
+  const [items, setItems] = useState((place?.items ?? []).join('\n'))
   const [busy, setBusy] = useState(false)
   if (!key) return null
 
@@ -241,13 +249,13 @@ function PlaceLook({
     if (!file?.type.startsWith('image/')) return
     setBusy(true)
     try {
-      let text = place?.layout ?? ''
-      if (!place?.edited && canUseAI) text = (await describePlace(scene.setting, file, []).catch(() => '')) || text
+      const described =
+        !place?.edited && canUseAI ? await describePlace(scene.setting, file, []).catch(() => null) : null
       await savePlace(book.id, scene.setting, {
         image: file,
         source: 'upload',
         fromPage: undefined,
-        ...(place?.edited ? {} : { layout: text }),
+        ...(described ? { layout: described.layout || place?.layout || '', items: described.items } : {}),
       })
       toast.success('Picture added as this place’s look')
     } finally {
@@ -278,8 +286,7 @@ function PlaceLook({
           </span>
         </p>
         <textarea
-          key={place?.layout ?? ''}
-          defaultValue={place?.layout ?? ''}
+          value={layout}
           onChange={(e) => setLayout(e.target.value)}
           onBlur={() =>
             layout.trim() !== (place?.layout ?? '') &&
@@ -288,6 +295,28 @@ function PlaceLook({
           rows={2}
           placeholder="Written down from the first picture: what’s where, sizes, colours, textures. You can edit it."
           aria-label={`Scene ${number} place layout`}
+          className="mt-1 w-full resize-y rounded-md border border-border bg-background px-2 py-1 text-[11px] leading-snug outline-none focus:border-accent"
+        />
+        <p className="mt-1.5 text-[11px] font-semibold">
+          Only these things appear here{' '}
+          <span className="font-normal text-muted">
+            (nothing new unless the page’s text brings it in; one per line)
+          </span>
+        </p>
+        <textarea
+          value={items}
+          onChange={(e) => setItems(e.target.value)}
+          onBlur={() => {
+            const list = items
+              .split('\n')
+              .map((i) => i.trim())
+              .filter(Boolean)
+            if (list.join('|') !== (place?.items ?? []).join('|'))
+              savePlace(book.id, scene.setting, { items: list, edited: true })
+          }}
+          rows={3}
+          placeholder="Listed automatically from the first picture painted here."
+          aria-label={`Scene ${number} place items`}
           className="mt-1 w-full resize-y rounded-md border border-border bg-background px-2 py-1 text-[11px] leading-snug outline-none focus:border-accent"
         />
         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
@@ -324,4 +353,13 @@ function PlaceLook({
       </div>
     </div>
   )
+}
+
+/** Changes whenever the scene's place gets a new look, layout or list, so the
+ *  place section re-reads it (fresh text boxes) instead of keeping stale text. */
+function placeVersion(book: Book, scene: StoryScene): string {
+  const key = placeKey(scene.setting)
+  const p = (book.places ?? []).find((x) => placeKey(x.name) === key)
+  if (!p) return `none:${key}`
+  return [p.id, p.fromPage ?? 'u', p.layout.length, p.layout.slice(0, 24), (p.items ?? []).join('|').length, p.image?.size ?? 0].join(':')
 }

@@ -132,7 +132,7 @@ export async function generatePageImage(
     /** The previous page's picture, when it's in the same scene. */
     previousImage?: Blob
     /** The place this page is set in (locked layout + optional picture). */
-    place?: { name: string; layout: string; image?: Blob }
+    place?: { name: string; layout: string; items?: string[]; image?: Blob }
   } = {}
 ): Promise<Blob> {
   const referenceImageB64 = style.characterSheet
@@ -164,6 +164,7 @@ export async function generatePageImage(
       ? {
           name: extras.place.name,
           layout: extras.place.layout,
+          items: extras.place.items ?? [],
           ...(extras.place.image
             ? await compactImage(extras.place.image, 768).then((im) => ({ imageB64: im.b64, mime: im.mime }))
             : {}),
