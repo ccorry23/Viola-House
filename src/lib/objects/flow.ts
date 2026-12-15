@@ -239,3 +239,24 @@ export function placeClause(
   }
   return bits.join(' ')
 }
+
+/** Stable key for a scene's outfits: its place + first page. */
+export function sceneKey(scene: { setting: string; pages: number[] }): string {
+  return `${placeKey(scene.setting)}@${Math.min(...scene.pages)}`
+}
+
+/**
+ * Locks clothing for the scene. `imageRef` is the 1-based position of the
+ * scene's outfit reference picture in the request, when it was sent.
+ */
+export function outfitClause(outfits: string, imageRef?: number): string {
+  const bits = [
+    `CLOTHING IS LOCKED FOR THIS SCENE: ${outfits.trim()}`.replace(/[.\s]*$/, '.'),
+    'Every character wears exactly these clothes on this page \u2014 the same garments, colours, ' +
+      'patterns, prints, sleeves and lengths, shoes or socks, and accessories (hair clips, glasses, ' +
+      'jewellery, hats). Do not add, remove or swap any piece of clothing, and do not change a colour ' +
+      'or pattern, unless THIS page\u2019s text says someone gets changed.',
+  ]
+  if (imageRef) bits.push(`Image ${imageRef} shows them in these clothes earlier in this scene; match it.`)
+  return bits.join(' ')
+}

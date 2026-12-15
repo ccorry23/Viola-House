@@ -64,10 +64,12 @@ export function buildCheckPrompt(
   characters: string[] = [],
   setting = '',
   clothing = '',
-  place?: { name: string; layout: string; hasImage: boolean; items?: string[] }
+  place?: { name: string; layout: string; hasImage: boolean; items?: string[] },
+  outfit?: { text: string; hasImage: boolean }
 ): string {
   const placeRef = place?.hasImage ? (hasCover ? 2 : 1) : 0
-  let ref = (hasCover ? 2 : 1) + (placeRef ? 1 : 0)
+  const outfitRef = outfit?.hasImage ? (hasCover ? 2 : 1) + (placeRef ? 1 : 0) : 0
+  let ref = (hasCover ? 2 : 1) + (placeRef ? 1 : 0) + (outfitRef ? 1 : 0)
   const list = objects
     .map((o) => {
       const bits = [`- ${o.name}: ${o.description}`]
@@ -104,6 +106,13 @@ export function buildCheckPrompt(
         'Also flag any NEW noticeable object (furniture, toy, decoration, plant, picture, prop) that is ' +
         'not in this place\u2019s list or reference picture, unless this page\u2019s text brings it in. ' +
         'A different camera angle is fine.'
+      : '',
+    outfit?.text.trim()
+      ? `CLOTHING: in this scene the characters wear: ${outfit.text.trim()}` +
+        (outfitRef ? ` (image ${outfitRef} shows them earlier in the scene)` : '') +
+        '. Flag a character whose clothing clearly differs \u2014 a different garment, colour, pattern or ' +
+        'print, a missing or added piece (socks, cardigan, hair clip, glasses) \u2014 unless this ' +
+        'page\u2019s text says they changed.'
       : '',
     'SCENE: flag a picture that clearly contradicts the time of day, season or weather the text ' +
       'states (daylight on a night page, sunshine on a rainy page).' +
@@ -199,6 +208,21 @@ export function buildPlacePrompt(name: string, objects: string[]): string {
       '"stack of three picture books on the floor by the bed"). This becomes the closed list of what ' +
       'this place contains. At most 25.',
     'Return JSON only: {"layout":"...","items":["...","..."]}',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/** Write down exactly what each character wears in a picture (to lock a scene's clothes). */
+export function buildOutfitPrompt(characters: string[]): string {
+  return [
+    'This picture-book illustration starts a scene. Write down exactly what each character in it is ' +
+      'wearing, so every other page of the scene can match it.',
+    characters.length ? `Characters to describe (use these names): ${characters.join(', ')}.` : '',
+    'For each character give: every garment (top, bottom or dress, outer layer), its colour, pattern or ' +
+      'print, sleeve and leg length, footwear or socks, and accessories (hair ties, clips, glasses, ' +
+      'jewellery, hat, bag). Be specific ("pink long-sleeved pajama top with small white hearts").',
+    'Return JSON only: {"outfits":"Name: ...; Name: ..."}',
   ]
     .filter(Boolean)
     .join('\n\n')
