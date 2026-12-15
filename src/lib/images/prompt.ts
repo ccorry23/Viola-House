@@ -3,7 +3,7 @@ import {
   objectClause,
   type ObjectPromptInput,
 } from '@/lib/objects/match'
-import { placeClause, storyContextClause, type StoryContext } from '@/lib/objects/flow'
+import { outfitClause, placeClause, storyContextClause, type StoryContext } from '@/lib/objects/flow'
 
 /**
  * Prompt construction for page illustrations and the character reference sheet.
@@ -111,6 +111,10 @@ export interface PageExtras {
    *  reference picture is sent (after the previous page). */
   place?: { name: string; layout: string; items?: string[] }
   hasPlaceImage?: boolean
+  /** The scene's locked outfits, and whether their reference picture is sent
+   *  (after the place picture). */
+  outfits?: string
+  hasOutfitImage?: boolean
 }
 
 // The cover sets the look, not the location: without this the model copies
@@ -139,8 +143,15 @@ export function buildPagePrompt(
   const placeRef = extras.hasPlaceImage
     ? firstCast + names.length + (extras.hasPreviousPage ? 1 : 0)
     : undefined
+  const outfitRef = extras.hasOutfitImage
+    ? firstCast + names.length + (extras.hasPreviousPage ? 1 : 0) + (extras.hasPlaceImage ? 1 : 0)
+    : undefined
   const firstObject =
-    firstCast + names.length + (extras.hasPreviousPage ? 1 : 0) + (extras.hasPlaceImage ? 1 : 0)
+    firstCast +
+    names.length +
+    (extras.hasPreviousPage ? 1 : 0) +
+    (extras.hasPlaceImage ? 1 : 0) +
+    (extras.hasOutfitImage ? 1 : 0)
 
   const referenceClause = names.length
     ? `You are given reference images. ${hasCover ? 'The FIRST image is the book cover — match its overall art style and color palette. ' : ''}${
@@ -159,6 +170,7 @@ export function buildPagePrompt(
     `Illustrate this moment from the story: "${pageText.trim()}"`,
     story,
     extras.place ? placeClause(extras.place, placeRef) : '',
+    extras.outfits?.trim() ? outfitClause(extras.outfits, outfitRef) : '',
     note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
     hasCover ? COVER_STYLE_ONLY : '',

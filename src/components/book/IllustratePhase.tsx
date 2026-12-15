@@ -38,6 +38,7 @@ import {
   adoptPlaceReference,
   bookFlow,
   checkPageObjects,
+  outfitFor,
   placeFor,
   pageClothing,
   pageObjects,
@@ -1055,7 +1056,8 @@ function PageCard({
           objectsHere,
           pageSetting(freshBook, pages, page),
           pageClothing(freshBook, pages, page),
-          placeFor(freshBook, pages, page, false)
+          placeFor(freshBook, pages, page, false),
+          outfitFor(freshBook, pages, page)
         )
         setCandidateCheck(c)
       } catch {

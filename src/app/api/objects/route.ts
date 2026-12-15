@@ -5,6 +5,7 @@ import {
   buildCheckPrompt,
   buildDetectPrompt,
   buildFlowPrompt,
+  buildOutfitPrompt,
   buildPlacePrompt,
   OBJECT_SYSTEM,
   type CheckObjectInput,
@@ -40,6 +41,12 @@ interface PlaceBody {
   image: Img
 }
 
+interface OutfitBody {
+  mode: 'outfits'
+  characters?: string[]
+  image: Img
+}
+
 interface CheckBody {
   mode: 'check'
   pageText: string
@@ -51,6 +58,8 @@ interface CheckBody {
   clothing?: string
   /** The place this page is set in, with its reference picture. */
   place?: { name: string; layout: string; items?: string[]; image?: Img }
+  /** The scene's locked outfits, with the picture they were taken from. */
+  outfit?: { text: string; image?: Img }
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -86,7 +95,7 @@ const strList = (v: unknown, max = 8) =>
  * Stateless, like /api/illustrate: the client sends everything it needs.
  */
 export async function POST(req: NextRequest) {
-  let body: DetectBody | FlowBody | PlaceBody | CheckBody
+  let body: DetectBody | FlowBody | PlaceBody | OutfitBody | CheckBody
   try {
     body = await req.json()
   } catch {
@@ -204,6 +213,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ layout, items: strList(parsed?.items, 25) })
     }
 
+    if (body.mode === 'outfits') {
+      if (!body.image?.b64) return NextResponse.json({ outfits: '' })
+      const raw = await generateText({
+        system: OBJECT_SYSTEM,
+        prompt: buildOutfitPrompt(strList(body.characters, 12)),
+        images: [body.image],
+        json: true,
+        temperature: 0.2,
+      })
+      const parsed = parseJson(raw) as { outfits?: unknown } | null
+      const outfits = typeof parsed?.outfits === 'string' ? parsed.outfits.trim().slice(0, 1200) : ''
+      return NextResponse.json({ outfits })
+    }
+
     if (body.mode === 'check') {
       const objects = (body.objects ?? []).filter((o) => o?.name?.trim())
       if (!body.page?.b64) return NextResponse.json({ pass: true, issues: [] })
@@ -211,6 +234,8 @@ export async function POST(req: NextRequest) {
       if (body.cover) images.push(body.cover)
       const place = body.place?.name?.trim() ? body.place : undefined
       if (place?.image?.b64) images.push(place.image)
+      const outfit = body.outfit?.text?.trim() ? body.outfit : undefined
+      if (outfit?.image?.b64) images.push(outfit.image)
       for (const o of objects) if (o.hasImage && o.image) images.push(o.image)
       images.push(body.page)
       const raw = await generateText({
@@ -230,6 +255,9 @@ export async function POST(req: NextRequest) {
                 hasImage: Boolean(place.image?.b64),
                 items: strList(place.items, 25),
               }
+            : undefined,
+          outfit
+            ? { text: outfit.text.trim().slice(0, 1200), hasImage: Boolean(outfit.image?.b64) }
             : undefined
         ),
         images,

@@ -133,6 +133,8 @@ export async function generatePageImage(
     previousImage?: Blob
     /** The place this page is set in (locked layout + optional picture). */
     place?: { name: string; layout: string; items?: string[]; image?: Blob }
+    /** The scene's locked outfits (+ the picture they came from). */
+    outfit?: { text: string; image?: Blob }
   } = {}
 ): Promise<Blob> {
   const referenceImageB64 = style.characterSheet
@@ -167,6 +169,14 @@ export async function generatePageImage(
           items: extras.place.items ?? [],
           ...(extras.place.image
             ? await compactImage(extras.place.image, 768).then((im) => ({ imageB64: im.b64, mime: im.mime }))
+            : {}),
+        }
+      : undefined,
+    outfit: extras.outfit?.text.trim()
+      ? {
+          text: extras.outfit.text,
+          ...(extras.outfit.image
+            ? await compactImage(extras.outfit.image, 768).then((im) => ({ imageB64: im.b64, mime: im.mime }))
             : {}),
         }
       : undefined,

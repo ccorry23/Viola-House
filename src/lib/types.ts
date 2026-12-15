@@ -150,6 +150,23 @@ export interface Place {
   edited?: boolean
 }
 
+/**
+ * What everyone wears in one scene, written down from the first page painted
+ * in it, so clothes stay identical on every page of the scene. Keyed by the
+ * scene's place + first page (scene ids change when the story is re-read).
+ */
+export interface SceneOutfit {
+  /** sceneKey(): "<place key>@<first page>". */
+  key: string
+  /** Each character's outfit: garments, colours, patterns, shoes, accessories. */
+  outfits: string
+  /** Page (0-based) it was written from; its picture is the reference. */
+  fromPage: number
+  image?: Blob
+  /** The author edited the text; never overwrite it automatically. */
+  edited?: boolean
+}
+
 /** Result of the after-generation consistency check for one page image. */
 export interface ObjectCheck {
   status: 'pass' | 'flag'
@@ -246,6 +263,8 @@ export interface Book {
   storyFlow?: StoryFlow
   /** Locked look of each place in the story (reference picture + layout). */
   places?: Place[]
+  /** Locked outfits per scene (written down from the scene's first picture). */
+  sceneOutfits?: SceneOutfit[]
   /** Names of suggested characters the author removed, so they don't come back. */
   dismissedCast?: string[]
   /** Names of suggested objects the author deleted, so a re-scan won't re-add them. */

@@ -5,12 +5,14 @@ import toast from 'react-hot-toast'
 import { patchStoryScene } from '@/lib/db/dexie'
 import {
   currentSignature,
+  describeOutfits,
   describePlace,
+  saveSceneOutfit,
   savePlace,
   scanStoryFlow,
   setPlaceFromPage,
 } from '@/lib/objects/client'
-import { FLOW_VERSION, placeKey } from '@/lib/objects/flow'
+import { FLOW_VERSION, placeKey, sceneKey } from '@/lib/objects/flow'
 import type { Book, Page, StoryScene } from '@/lib/types'
 import { useBlobUrl } from '@/lib/hooks/useBlobUrl'
 import { ZoomableImage } from './ImageZoom'
@@ -175,11 +177,19 @@ function SceneRow({
         value={clothing}
         onChange={(e) => setClothing(e.target.value)}
         onBlur={() => clothing.trim() !== (scene.clothing ?? '') && patchStoryScene(book.id, scene.id, { clothing: clothing.trim() })}
-        placeholder="Clothes, if not everyday (optional), e.g. Max in blue pajamas"
+        placeholder="Clothes the story calls for (optional, guides the first picture), e.g. Max in blue pajamas"
         aria-label={`Scene ${number} clothes`}
         className="mt-1.5 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-accent"
       />
       {scene.summary && <p className="mt-1 text-[11px] text-muted">{scene.summary}</p>}
+      <OutfitLock
+        key={outfitVersion(book, scene)}
+        book={book}
+        scene={scene}
+        number={number}
+        pages={pages}
+        canUseAI={canUseAI}
+      />
       <PlaceLook
         key={placeVersion(book, scene)}
         book={book}
@@ -362,4 +372,94 @@ function placeVersion(book: Book, scene: StoryScene): string {
   const p = (book.places ?? []).find((x) => placeKey(x.name) === key)
   if (!p) return `none:${key}`
   return [p.id, p.fromPage ?? 'u', p.layout.length, p.layout.slice(0, 24), (p.items ?? []).join('|').length, p.image?.size ?? 0].join(':')
+}
+
+function outfitVersion(book: Book, scene: StoryScene): string {
+  const o = (book.sceneOutfits ?? []).find((x) => x.key === sceneKey(scene))
+  return o ? [o.key, o.fromPage, o.outfits.length, o.outfits.slice(0, 24), o.image?.size ?? 0].join(':') : `none:${scene.id}`
+}
+
+/**
+ * What everyone wears in this scene, locked from the scene's first painted
+ * page (or one the author picks), so clothes stay identical on every page.
+ */
+function OutfitLock({
+  book,
+  scene,
+  number,
+  pages,
+  canUseAI,
+}: {
+  book: Book
+  scene: StoryScene
+  number: number
+  pages: Page[]
+  canUseAI: boolean
+}) {
+  const key = sceneKey(scene)
+  const outfit = (book.sceneOutfits ?? []).find((o) => o.key === key)
+  const [text, setText] = useState(outfit?.outfits ?? '')
+  const [busy, setBusy] = useState(false)
+  const pictured = pages
+    .filter((p) => scene.pages.includes(p.index) && p.image)
+    .sort((a, b) => a.index - b.index)
+
+  async function fromPage(index: number) {
+    const page = pages.find((p) => p.index === index)
+    if (!page?.image) return
+    setBusy(true)
+    try {
+      const characters = [...new Set([...(book.storyFlow?.pages[index]?.characters ?? []), ...(scene.characters ?? [])])]
+      const outfits = await describeOutfits(page.image, characters)
+      await saveSceneOutfit(book.id, key, { outfits, fromPage: index, image: page.image, edited: false })
+      toast.success(`Clothes for this scene now follow page ${index + 1}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not read the clothes')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 rounded-lg border border-dashed border-border p-2">
+      <p className="text-[11px] font-semibold">
+        Clothes locked for this scene{' '}
+        <span className="font-normal text-muted">
+          {outfit ? `(from page ${outfit.fromPage + 1}${outfit.edited ? ', edited' : ''})` : ''}
+        </span>
+      </p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() =>
+          text.trim() !== (outfit?.outfits ?? '') &&
+          saveSceneOutfit(book.id, key, {
+            outfits: text.trim(),
+            edited: true,
+            ...(outfit ? {} : { fromPage: Math.min(...scene.pages) }),
+          })
+        }
+        rows={2}
+        placeholder="Written down from the first page painted in this scene, e.g. Rosie: pink pajamas with white hearts, purple fuzzy socks"
+        aria-label={`Scene ${number} locked clothes`}
+        className="mt-1 w-full resize-y rounded-md border border-border bg-background px-2 py-1 text-[11px] leading-snug outline-none focus:border-accent"
+      />
+      {pictured.length > 0 && (
+        <select
+          value=""
+          disabled={busy || !canUseAI}
+          onChange={(e) => e.target.value && fromPage(Number(e.target.value))}
+          aria-label={`Scene ${number} take clothes from a page`}
+          className="mt-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px]"
+        >
+          <option value="">{busy ? 'Reading the clothes…' : 'Take the clothes from a page…'}</option>
+          {pictured.map((p) => (
+            <option key={p.id} value={p.index}>
+              Page {p.index + 1}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
 }

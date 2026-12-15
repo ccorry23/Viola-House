@@ -26,6 +26,18 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Clothes locked per scene** (`book.sceneOutfits`, `SceneOutfit` keyed by
+  `sceneKey(scene)` = place key + first page, so it survives a story re-read):
+  the first page painted in a scene has each character's outfit written down
+  by the vision model (`/api/objects` `outfits`: garments, colours, patterns,
+  footwear, accessories) — via `adoptPlaceReference` → `adoptSceneOutfit`. If
+  that page's picture changes, it re-describes (unless `edited`). Every other
+  page of the scene gets `outfitClause` ("CLOTHING IS LOCKED… don't add,
+  remove or swap any piece, or change a colour/pattern, unless THIS page's text
+  says they change") plus the reference picture (skipped when it duplicates the
+  previous-page or place picture). The check flags clothing that differs.
+  Story flow panel: "Clothes locked for this scene" (editable) + "Take the
+  clothes from a page…".
 - **Places are a closed list (no new objects)**: the place description now
   also returns `items` — everything visible in the place (furniture, toys,
   books, plants, wall art, props) with colour and position — saved as

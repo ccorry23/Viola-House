@@ -60,6 +60,8 @@ interface Body {
   previousPage?: { b64: string; mime?: string }
   /** For 'page': the place it's set in (locked layout + reference picture). */
   place?: { name: string; layout: string; items?: string[]; imageB64?: string; mime?: string }
+  /** For 'page': the scene's locked outfits (+ the picture they came from). */
+  outfit?: { text: string; imageB64?: string; mime?: string }
 }
 
 /** Never send more reference pictures than the model handles well. */
@@ -115,6 +117,8 @@ export async function POST(req: NextRequest) {
       : undefined
   const place = body.mode === 'page' && body.place?.name?.trim() ? body.place : undefined
   const placeImage = place?.imageB64 ? { b64: place.imageB64, mime: place.mime } : undefined
+  const outfit = body.mode === 'page' && body.outfit?.text?.trim() ? body.outfit : undefined
+  const outfitImage = outfit?.imageB64 ? { b64: outfit.imageB64, mime: outfit.mime } : undefined
   let room =
     MAX_REFS -
     (body.mode === 'refine'
@@ -122,7 +126,8 @@ export async function POST(req: NextRequest) {
       : (body.referenceImageB64 ? 1 : 0) +
         cast.length +
         (previousPage ? 1 : 0) +
-        (placeImage ? 1 : 0))
+        (placeImage ? 1 : 0) +
+        (outfitImage ? 1 : 0))
   const objects = (body.objects ?? [])
     .filter((o) => o?.name?.trim())
     .slice(0, 8)
@@ -166,6 +171,8 @@ export async function POST(req: NextRequest) {
                   }
                 : undefined,
               hasPlaceImage: Boolean(placeImage),
+              outfits: outfit?.text.slice(0, 1200),
+              hasOutfitImage: Boolean(outfitImage),
             })
 
   // Assemble the reference images per mode. The cover always goes first so the
@@ -180,6 +187,7 @@ export async function POST(req: NextRequest) {
     for (const c of cast) referenceImages.push({ b64: c.imageB64, mime: c.mime })
     if (previousPage) referenceImages.push({ b64: previousPage.b64, mime: previousPage.mime })
     if (placeImage) referenceImages.push(placeImage)
+    if (outfitImage) referenceImages.push(outfitImage)
     referenceImages.push(...objectImages)
   } else if (body.mode === 'refine') {
     if (body.baseImageB64) referenceImages.push({ b64: body.baseImageB64 })

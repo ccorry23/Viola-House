@@ -2,7 +2,16 @@
 
 import { db, patchPage, patchStoryObject, setPageImageWithHistory } from '@/lib/db/dexie'
 import { compactImage, generatePageImage, refineImage } from '@/lib/images/client'
-import type { Book, CastMember, ObjectCheck, Page, Place, StoryFlow, StoryObject } from '@/lib/types'
+import type {
+  Book,
+  CastMember,
+  ObjectCheck,
+  Page,
+  Place,
+  SceneOutfit,
+  StoryFlow,
+  StoryObject,
+} from '@/lib/types'
 import {
   castForPage,
   FLOW_VERSION,
@@ -11,6 +20,7 @@ import {
   objectsForFlowPage,
   placeForPage,
   placeKey,
+  sceneKey,
   sceneLabel,
   sceneOf,
   storyContext,
@@ -122,6 +132,91 @@ export async function describePlace(
  * place sets how it looks for the rest of the book.
  */
 export async function adoptPlaceReference(bookId: string, pageId: string): Promise<void> {
+  await adoptPlaceLook(bookId, pageId).catch(() => {})
+  await adoptSceneOutfit(bookId, pageId).catch(() => {})
+}
+
+/** The scene's locked outfits for this page, if written down yet. */
+export function pageOutfit(book: Book, pages: Page[], page: Page): SceneOutfit | undefined {
+  const flow = bookFlow(book, pages)
+  const here = flow && sceneOf(flow, page.index)
+  if (!here) return undefined
+  const key = sceneKey(here.scene)
+  return (book.sceneOutfits ?? []).find((o) => o.key === key)
+}
+
+/**
+ * What the scene's locked outfits contribute to painting / checking this page.
+ * The picture is skipped when it's this page's own old picture, or already
+ * being sent as the previous page or the place's look.
+ */
+export function outfitFor(
+  book: Book,
+  pages: Page[],
+  page: Page,
+  sent: { previousIndex?: number; placeFromPage?: number } = {}
+): { text: string; image?: Blob } | undefined {
+  const o = pageOutfit(book, pages, page)
+  if (!o?.outfits.trim()) return undefined
+  const dup =
+    o.fromPage === page.index || o.fromPage === sent.previousIndex || o.fromPage === sent.placeFromPage
+  return { text: o.outfits, image: dup ? undefined : o.image }
+}
+
+/** Ask the vision model what each character wears in a picture. */
+export async function describeOutfits(image: Blob, characters: string[]): Promise<string> {
+  const res = await callObjects<{ outfits: string }>({
+    mode: 'outfits',
+    characters,
+    image: await compactImage(image, 1024),
+  })
+  return res.outfits ?? ''
+}
+
+/**
+ * After a page gets a picture: if its scene has no locked outfits yet, write
+ * them down from this picture (the scene's first painted page sets what
+ * everyone wears). If this page IS the scene's outfit reference and its
+ * picture changed, follow it (and re-describe, unless the author edited).
+ */
+export async function adoptSceneOutfit(bookId: string, pageId: string): Promise<void> {
+  const book = await db.books.get(bookId)
+  const page = await db.pages.get(pageId)
+  if (!book || !page?.image) return
+  const pages = await db.pages.where('bookId').equals(bookId).toArray()
+  const flow = bookFlow(book, pages)
+  const here = flow && sceneOf(flow, page.index)
+  if (!here) return
+  const key = sceneKey(here.scene)
+  const existing = (book.sceneOutfits ?? []).find((o) => o.key === key)
+  if (existing && existing.fromPage !== page.index) return
+  if (existing && existing.image === page.image) return
+  const characters = [
+    ...new Set([...(flow!.pages[page.index]?.characters ?? []), ...(here.scene.characters ?? [])]),
+  ]
+  const outfits =
+    existing?.edited ? existing.outfits : (await describeOutfits(page.image, characters)) || existing?.outfits || ''
+  await saveSceneOutfit(bookId, key, { outfits, fromPage: page.index, image: page.image })
+}
+
+/** Create or update a scene's locked outfits. */
+export async function saveSceneOutfit(
+  bookId: string,
+  key: string,
+  patch: Partial<SceneOutfit>
+): Promise<void> {
+  await db.transaction('rw', db.books, async () => {
+    const b = await db.books.get(bookId)
+    if (!b) return
+    const list = [...(b.sceneOutfits ?? [])]
+    const i = list.findIndex((o) => o.key === key)
+    if (i >= 0) list[i] = { ...list[i], ...patch }
+    else list.push({ key, outfits: '', fromPage: 0, ...patch })
+    await db.books.put({ ...b, sceneOutfits: list, updatedAt: Date.now() })
+  })
+}
+
+async function adoptPlaceLook(bookId: string, pageId: string): Promise<void> {
   const book = await db.books.get(bookId)
   const page = await db.pages.get(pageId)
   if (!book || !page?.image) return
@@ -395,7 +490,8 @@ export async function checkPageObjects(
   objects: StoryObject[],
   setting = '',
   clothing = '',
-  place?: { name: string; layout: string; items?: string[]; image?: Blob }
+  place?: { name: string; layout: string; items?: string[]; image?: Blob },
+  outfit?: { text: string; image?: Blob }
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
   const characters = pageCharacters(book, page)
   const names = [...characters, ...objects.map((o) => o.name)]
@@ -425,6 +521,9 @@ export async function checkPageObjects(
           items: place.items ?? [],
           image: place.image ? await compactImage(place.image, 768) : undefined,
         }
+      : undefined,
+    outfit: outfit
+      ? { text: outfit.text, image: outfit.image ? await compactImage(outfit.image, 768) : undefined }
       : undefined,
     sceneNote: page.sceneNote ?? '',
     objects: objs,
@@ -476,6 +575,11 @@ export async function paintPageWithChecks(
   // The place's locked look (reference picture + layout), so a room or
   // playground looks the same every time the book comes back to it.
   const place = placeFor(book, pages, page, Boolean(previousImage))
+  // The scene's locked outfits, so clothes don't change between its pages.
+  const outfit = outfitFor(book, pages, page, {
+    previousIndex: previousImage ? page.index - 1 : undefined,
+    placeFromPage: place?.image ? pagePlace(book, pages, page)?.fromPage : undefined,
+  })
   const autoFix = opts.autoFix ?? book.autoFixObjects !== false
   let emphasis = opts.emphasis ?? []
   let last: { image: Blob; check?: ObjectCheck; paintedWithPrevAt?: number } | null = null
@@ -490,6 +594,7 @@ export async function paintPageWithChecks(
       story,
       previousImage,
       place,
+      outfit,
     })
     opts.onStatus?.('Checking the picture…')
     try {
@@ -500,7 +605,8 @@ export async function paintPageWithChecks(
         objects,
         setting,
         clothing,
-        place
+        place,
+        outfit
       )
       last = { image, check, paintedWithPrevAt }
       if (check.status === 'pass') return last
@@ -526,7 +632,8 @@ export async function recheckPage(bookId: string, pageId: string): Promise<Objec
     objects,
     pageSetting(book, pages, page),
     pageClothing(book, pages, page),
-    placeFor(book, pages, page, false)
+    placeFor(book, pages, page, false),
+    outfitFor(book, pages, page)
   )
   await patchPage(pageId, { objectCheck: check })
   return check
