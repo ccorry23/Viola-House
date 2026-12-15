@@ -33,6 +33,7 @@ import { cn } from '@/lib/cn'
 import { BackCoverImagePicker } from './BackCoverImagePicker'
 import { StoryObjectsPanel } from './StoryObjectsPanel'
 import { StoryFlowPanel } from './StoryFlowPanel'
+import { ZoomableImage } from './ImageZoom'
 import {
   bookFlow,
   checkPageObjects,
@@ -593,12 +594,9 @@ function CoverPanel({
     return (
       <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3">
         {sheetUrl && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={sheetUrl}
-            alt="Cover"
-            className="h-12 w-12 rounded-lg object-cover"
-          />
+          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg">
+            <ZoomableImage src={sheetUrl} alt="Cover" />
+          </div>
         )}
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">✓ Cover set</p>
@@ -619,8 +617,7 @@ function CoverPanel({
   const thumb = (
     <div className="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-2">
       {sheetUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={sheetUrl} alt="Cover" className="h-full w-full object-cover" />
+        <ZoomableImage src={sheetUrl} alt="Cover" />
       ) : (
         <span className="text-3xl opacity-40" aria-hidden>
           🖼️
@@ -702,8 +699,14 @@ function CoverPanel({
             <figure>
               <div className="aspect-square w-full overflow-hidden rounded-xl border border-border bg-surface-2">
                 {sheetUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={sheetUrl} alt="Current cover" className="h-full w-full object-cover" />
+                  <ZoomableImage
+                    src={sheetUrl}
+                    alt="Current cover"
+                    group={[
+                      { src: sheetUrl, label: 'Now' },
+                      ...(candidateUrl ? [{ src: candidateUrl, label: 'New' }] : []),
+                    ]}
+                  />
                 )}
               </div>
               <figcaption className="mt-1 text-center text-xs text-muted">
@@ -713,8 +716,14 @@ function CoverPanel({
             <figure>
               <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-accent bg-surface-2">
                 {candidateUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={candidateUrl} alt="New cover" className="h-full w-full object-cover" />
+                  <ZoomableImage
+                    src={candidateUrl}
+                    alt="New cover"
+                    group={[
+                      ...(sheetUrl ? [{ src: sheetUrl, label: 'Now' }] : []),
+                      { src: candidateUrl, label: 'New' },
+                    ]}
+                  />
                 )}
                 <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-fg">
                   New
@@ -1119,8 +1128,14 @@ function PageCard({
               style={{ aspectRatio: String(aspect) }}
             >
               {url && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={url} alt="Current" className="h-full w-full object-cover" />
+                <ZoomableImage
+                  src={url}
+                  alt={`Page ${page.index + 1}, current picture`}
+                  group={[
+                    { src: url, label: 'Now' },
+                    ...(candidateUrl ? [{ src: candidateUrl, label: 'New' }] : []),
+                  ]}
+                />
               )}
             </div>
             <figcaption className="px-2 py-1 text-center text-xs text-muted">
@@ -1133,8 +1148,14 @@ function PageCard({
               style={{ aspectRatio: String(aspect) }}
             >
               {candidateUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={candidateUrl} alt="New" className="h-full w-full object-cover" />
+                <ZoomableImage
+                  src={candidateUrl}
+                  alt={`Page ${page.index + 1}, new picture`}
+                  group={[
+                    ...(url ? [{ src: url, label: 'Now' }] : []),
+                    { src: candidateUrl, label: 'New' },
+                  ]}
+                />
               )}
               <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-fg">
                 New
@@ -1209,8 +1230,7 @@ function PageCard({
         style={{ aspectRatio: String(aspect) }}
       >
         {url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={`Page ${page.index + 1}`} className="h-full w-full object-cover" />
+          <ZoomableImage src={url} alt={`Page ${page.index + 1}`} label={`Page ${page.index + 1}`} />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-4xl opacity-30">
             🎨

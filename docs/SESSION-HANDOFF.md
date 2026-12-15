@@ -26,6 +26,10 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Tap any picture to see it large** (`ImageZoom.tsx`: `ZoomableImage` +
+  `ImageLightbox`): the cover (full and collapsed), every page picture, and
+  both review screens (pages and cover). In a review, either picture opens
+  Now and New side by side, large. Close with Esc, a tap, or Close.
 - **Review buttons under their pictures**: page and cover reviews now put
   "Keep the old one" under *Now* (left) and "✓ Use the new one" under *New*
   (right) — it used to be the other way round, which was confusing.
