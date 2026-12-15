@@ -3,7 +3,7 @@ import {
   objectClause,
   type ObjectPromptInput,
 } from '@/lib/objects/match'
-import { storyContextClause, type StoryContext } from '@/lib/objects/flow'
+import { placeClause, storyContextClause, type StoryContext } from '@/lib/objects/flow'
 
 /**
  * Prompt construction for page illustrations and the character reference sheet.
@@ -107,6 +107,10 @@ export interface PageExtras {
   story?: StoryContext
   /** The previous page of the same scene is sent as a reference picture. */
   hasPreviousPage?: boolean
+  /** The place this page is set in (locked layout), and whether its
+   *  reference picture is sent (after the previous page). */
+  place?: { name: string; layout: string }
+  hasPlaceImage?: boolean
 }
 
 // The cover sets the look, not the location: without this the model copies
@@ -132,7 +136,11 @@ export function buildPagePrompt(
   const objects = extras.objects ?? []
   const firstCast = hasCover ? 2 : 1
   const previousRef = extras.hasPreviousPage ? firstCast + names.length : undefined
-  const firstObject = firstCast + names.length + (extras.hasPreviousPage ? 1 : 0)
+  const placeRef = extras.hasPlaceImage
+    ? firstCast + names.length + (extras.hasPreviousPage ? 1 : 0)
+    : undefined
+  const firstObject =
+    firstCast + names.length + (extras.hasPreviousPage ? 1 : 0) + (extras.hasPlaceImage ? 1 : 0)
 
   const referenceClause = names.length
     ? `You are given reference images. ${hasCover ? 'The FIRST image is the book cover — match its overall art style and color palette. ' : ''}${
@@ -150,6 +158,7 @@ export function buildPagePrompt(
     styleClause(style),
     `Illustrate this moment from the story: "${pageText.trim()}"`,
     story,
+    extras.place ? placeClause(extras.place, placeRef) : '',
     note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
     hasCover ? COVER_STYLE_ONLY : '',

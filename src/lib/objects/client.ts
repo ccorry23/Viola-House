@@ -2,13 +2,15 @@
 
 import { db, patchPage, patchStoryObject, setPageImageWithHistory } from '@/lib/db/dexie'
 import { compactImage, generatePageImage, refineImage } from '@/lib/images/client'
-import type { Book, CastMember, ObjectCheck, Page, StoryFlow, StoryObject } from '@/lib/types'
+import type { Book, CastMember, ObjectCheck, Page, Place, StoryFlow, StoryObject } from '@/lib/types'
 import {
   castForPage,
   FLOW_VERSION,
   flowUsable,
   sameCharacter,
   objectsForFlowPage,
+  placeForPage,
+  placeKey,
   sceneLabel,
   sceneOf,
   storyContext,
@@ -73,6 +75,107 @@ export function pageStory(book: Book, pages: Page[], page: Page): StoryContext |
 /** The cast references this page should carry (see castForPage). */
 export function pageCast(book: Book, pages: Page[], page: Page): CastMember[] {
   return castForPage(book.cast, bookFlow(book, pages), page)
+}
+
+/** The place (room, playground…) this page is set in, if it has been set up. */
+export function pagePlace(book: Book, pages: Page[], page: Page): Place | undefined {
+  return placeForPage(book.places, bookFlow(book, pages), page.index)
+}
+
+/** What a place's reference picture contributes to painting / checking this page. */
+export function placeFor(book: Book, pages: Page[], page: Page, previousUsed: boolean) {
+  const place = pagePlace(book, pages, page)
+  if (!place || (!place.layout.trim() && !place.image)) return undefined
+  // Don't send a page its own old picture, or the same picture twice (when the
+  // previous page IS the place's reference and is already being sent).
+  const sendImage =
+    place.image &&
+    place.fromPage !== page.index &&
+    !(previousUsed && place.fromPage === page.index - 1)
+  return { name: place.name, layout: place.layout, image: sendImage ? place.image : undefined }
+}
+
+/** Ask the vision model to write down a place's layout from a picture of it. */
+export async function describePlace(name: string, image: Blob, objects: string[]): Promise<string> {
+  const res = await callObjects<{ layout: string }>({
+    mode: 'place',
+    name,
+    objects,
+    image: await compactImage(image, 1024),
+  })
+  return res.layout ?? ''
+}
+
+/**
+ * After a page gets a picture: if its place has no reference picture yet,
+ * this picture becomes the place's look (and the layout is written down from
+ * it, unless the author wrote their own). The first painted page of each
+ * place sets how it looks for the rest of the book.
+ */
+export async function adoptPlaceReference(bookId: string, pageId: string): Promise<void> {
+  const book = await db.books.get(bookId)
+  const page = await db.pages.get(pageId)
+  if (!book || !page?.image) return
+  const pages = await db.pages.where('bookId').equals(bookId).toArray()
+  const flow = bookFlow(book, pages)
+  const here = flow && sceneOf(flow, page.index)
+  if (!here?.scene.setting.trim()) return
+  const existing = placeForPage(book.places, flow, page.index)
+  // The reference page itself got a new picture (accepted, fixed, undone):
+  // the place's look follows it, so a fixed mistake isn't copied onto new pages.
+  if (existing?.image && existing.fromPage === page.index) {
+    if (existing.image !== page.image) await savePlace(bookId, existing.name, { image: page.image })
+    return
+  }
+  if (existing?.image) return
+  const objects = pageObjects(book, pages, page).map((o) => o.name)
+  let layout = existing?.layout ?? ''
+  if (!existing?.edited) {
+    try {
+      layout = (await describePlace(here.scene.setting, page.image, objects)) || layout
+    } catch {
+      // The picture still works as the reference without a written layout.
+    }
+  }
+  await savePlace(bookId, here.scene.setting, {
+    image: page.image,
+    fromPage: page.index,
+    source: 'page',
+    ...(existing?.edited ? {} : { layout }),
+  })
+}
+
+/** Use another page's picture as a place's look (and re-describe its layout). */
+export async function setPlaceFromPage(bookId: string, setting: string, pageIndex: number): Promise<void> {
+  const book = await db.books.get(bookId)
+  const pages = await db.pages.where('bookId').equals(bookId).toArray()
+  const page = pages.find((p) => p.index === pageIndex)
+  if (!book || !page?.image) return
+  const existing = (book.places ?? []).find((p) => placeKey(p.name) === placeKey(setting))
+  let layout = existing?.layout ?? ''
+  if (!existing?.edited) {
+    layout =
+      (await describePlace(setting, page.image, pageObjects(book, pages, page).map((o) => o.name))) || layout
+  }
+  await savePlace(bookId, setting, {
+    image: page.image,
+    fromPage: pageIndex,
+    source: 'page',
+    ...(existing?.edited ? {} : { layout }),
+  })
+}
+
+/** Create or update the place for a setting. */
+export async function savePlace(bookId: string, setting: string, patch: Partial<Place>): Promise<void> {
+  await db.transaction('rw', db.books, async () => {
+    const b = await db.books.get(bookId)
+    if (!b) return
+    const places = [...(b.places ?? [])]
+    const i = places.findIndex((p) => placeKey(p.name) === placeKey(setting))
+    if (i >= 0) places[i] = { ...places[i], ...patch }
+    else places.push({ id: crypto.randomUUID(), name: setting.trim(), layout: '', ...patch })
+    await db.books.put({ ...b, places, updatedAt: Date.now() })
+  })
 }
 
 /** What characters wear in this page's scene, when the story calls for it. */
@@ -284,7 +387,8 @@ export async function checkPageObjects(
   image: Blob,
   objects: StoryObject[],
   setting = '',
-  clothing = ''
+  clothing = '',
+  place?: { name: string; layout: string; image?: Blob }
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
   const characters = pageCharacters(book, page)
   const names = [...characters, ...objects.map((o) => o.name)]
@@ -307,6 +411,13 @@ export async function checkPageObjects(
     characters,
     setting,
     clothing,
+    place: place
+      ? {
+          name: place.name,
+          layout: place.layout,
+          image: place.image ? await compactImage(place.image, 768) : undefined,
+        }
+      : undefined,
     sceneNote: page.sceneNote ?? '',
     objects: objs,
     cover,
@@ -354,6 +465,9 @@ export async function paintPageWithChecks(
   // Remember which version of the previous picture this one followed, so a
   // later repaint of that page can flag this one as possibly out of step.
   const paintedWithPrevAt = previousImage ? (prev?.imageAt ?? prev?.updatedAt) : undefined
+  // The place's locked look (reference picture + layout), so a room or
+  // playground looks the same every time the book comes back to it.
+  const place = placeFor(book, pages, page, Boolean(previousImage))
   const autoFix = opts.autoFix ?? book.autoFixObjects !== false
   let emphasis = opts.emphasis ?? []
   let last: { image: Blob; check?: ObjectCheck; paintedWithPrevAt?: number } | null = null
@@ -367,10 +481,19 @@ export async function paintPageWithChecks(
       emphasis,
       story,
       previousImage,
+      place,
     })
     opts.onStatus?.('Checking the picture…')
     try {
-      const { check, issues } = await checkPageObjects(book, page, image, objects, setting, clothing)
+      const { check, issues } = await checkPageObjects(
+        book,
+        page,
+        image,
+        objects,
+        setting,
+        clothing,
+        place
+      )
       last = { image, check, paintedWithPrevAt }
       if (check.status === 'pass') return last
       emphasis = issues.map((i) => i.fix || i.problem).filter(Boolean)
@@ -394,7 +517,8 @@ export async function recheckPage(bookId: string, pageId: string): Promise<Objec
     page.image,
     objects,
     pageSetting(book, pages, page),
-    pageClothing(book, pages, page)
+    pageClothing(book, pages, page),
+    placeFor(book, pages, page, false)
   )
   await patchPage(pageId, { objectCheck: check })
   return check
@@ -460,6 +584,10 @@ export async function fixObjectOnAllPages(
     }
   }
   opts.onProgress?.(targets.length, targets.length)
+  // Places whose look came from a page that just got fixed follow the fix.
+  for (const p of targets) {
+    if (newAt.has(p.index)) await adoptPlaceReference(bookId, p.id)
+  }
   // Pages fixed together still match each other: don't warn that the page
   // before changed when it got the very same fix.
   for (const p of targets) {

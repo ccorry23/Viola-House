@@ -26,6 +26,25 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Places keep their look; objects keep size, position and texture**:
+  - `book.places` (`Place`: name = scene setting, locked `layout` text,
+    reference `image`, `fromPage`, `edited`). The first page painted in a
+    place becomes its look (`adoptPlaceReference`, hooked into every page
+    save: paint, accept, upload, undo, fix-all); the vision model writes the
+    layout from that picture (`/api/objects` `place`). If that page's picture
+    later changes, the place follows it. Scenes are matched to places by
+    `placeKey(setting)`, so returning to a room later reuses its look.
+  - Each page in a place carries `placeClause` (reference image after the
+    previous page + "keep layout exactly…" + layout text); the place image is
+    skipped when it's the page's own old picture or the same as the previous
+    page. The check gets the place too and flags moved/missing furniture,
+    changed wall/floor colours or textures, or wrong sizes.
+  - Story flow panel: per place (first scene using it) shows the look, an
+    editable layout (`edited` → never overwritten), "Use a different page as
+    the look…" and Upload; later scenes say "Same place as scene N".
+  - `OBJECT_BASELINE_RULES` + the object scan now lock size *next to the
+    characters*, texture, and position within the setting for things that
+    don't move.
 - **Tap any picture to see it large** (`ImageZoom.tsx`: `ZoomableImage` +
   `ImageLightbox`): the cover (full and collapsed), every page picture, and
   both review screens (pages and cover). In a review, either picture opens

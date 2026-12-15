@@ -58,6 +58,8 @@ interface Body {
   story?: StoryContext
   /** For 'page': the previous page of the same scene, as a reference. */
   previousPage?: { b64: string; mime?: string }
+  /** For 'page': the place it's set in (locked layout + reference picture). */
+  place?: { name: string; layout: string; imageB64?: string; mime?: string }
 }
 
 /** Never send more reference pictures than the model handles well. */
@@ -111,11 +113,16 @@ export async function POST(req: NextRequest) {
     body.mode === 'page' && body.previousPage?.b64 && body.story?.previousSameScene
       ? body.previousPage
       : undefined
+  const place = body.mode === 'page' && body.place?.name?.trim() ? body.place : undefined
+  const placeImage = place?.imageB64 ? { b64: place.imageB64, mime: place.mime } : undefined
   let room =
     MAX_REFS -
     (body.mode === 'refine'
       ? 1
-      : (body.referenceImageB64 ? 1 : 0) + cast.length + (previousPage ? 1 : 0))
+      : (body.referenceImageB64 ? 1 : 0) +
+        cast.length +
+        (previousPage ? 1 : 0) +
+        (placeImage ? 1 : 0))
   const objects = (body.objects ?? [])
     .filter((o) => o?.name?.trim())
     .slice(0, 8)
@@ -149,6 +156,8 @@ export async function POST(req: NextRequest) {
               hasCover: Boolean(body.referenceImageB64),
               story: body.story,
               hasPreviousPage: Boolean(previousPage),
+              place: place ? { name: place.name, layout: place.layout ?? '' } : undefined,
+              hasPlaceImage: Boolean(placeImage),
             })
 
   // Assemble the reference images per mode. The cover always goes first so the
@@ -162,6 +171,7 @@ export async function POST(req: NextRequest) {
     if (body.referenceImageB64) referenceImages.push({ b64: body.referenceImageB64 })
     for (const c of cast) referenceImages.push({ b64: c.imageB64, mime: c.mime })
     if (previousPage) referenceImages.push({ b64: previousPage.b64, mime: previousPage.mime })
+    if (placeImage) referenceImages.push(placeImage)
     referenceImages.push(...objectImages)
   } else if (body.mode === 'refine') {
     if (body.baseImageB64) referenceImages.push({ b64: body.baseImageB64 })

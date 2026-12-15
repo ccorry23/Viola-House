@@ -5,6 +5,7 @@ import {
   buildCheckPrompt,
   buildDetectPrompt,
   buildFlowPrompt,
+  buildPlacePrompt,
   OBJECT_SYSTEM,
   type CheckObjectInput,
 } from '@/lib/objects/prompts'
@@ -32,6 +33,13 @@ interface FlowBody {
   objects?: string[]
 }
 
+interface PlaceBody {
+  mode: 'place'
+  name: string
+  objects?: string[]
+  image: Img
+}
+
 interface CheckBody {
   mode: 'check'
   pageText: string
@@ -41,6 +49,8 @@ interface CheckBody {
   setting?: string
   /** What characters wear in this scene, when the story calls for it. */
   clothing?: string
+  /** The place this page is set in, with its reference picture. */
+  place?: { name: string; layout: string; image?: Img }
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -76,7 +86,7 @@ const strList = (v: unknown, max = 8) =>
  * Stateless, like /api/illustrate: the client sends everything it needs.
  */
 export async function POST(req: NextRequest) {
-  let body: DetectBody | FlowBody | CheckBody
+  let body: DetectBody | FlowBody | PlaceBody | CheckBody
   try {
     body = await req.json()
   } catch {
@@ -180,11 +190,27 @@ export async function POST(req: NextRequest) {
       })
     }
 
+    if (body.mode === 'place') {
+      if (!body.image?.b64) return NextResponse.json({ layout: '' })
+      const raw = await generateText({
+        system: OBJECT_SYSTEM,
+        prompt: buildPlacePrompt(typeof body.name === 'string' ? body.name : '', strList(body.objects, 12)),
+        images: [body.image],
+        json: true,
+        temperature: 0.2,
+      })
+      const parsed = parseJson(raw) as { layout?: unknown } | null
+      const layout = typeof parsed?.layout === 'string' ? parsed.layout.trim().slice(0, 1200) : ''
+      return NextResponse.json({ layout })
+    }
+
     if (body.mode === 'check') {
       const objects = (body.objects ?? []).filter((o) => o?.name?.trim())
       if (!body.page?.b64) return NextResponse.json({ pass: true, issues: [] })
       const images: Img[] = []
       if (body.cover) images.push(body.cover)
+      const place = body.place?.name?.trim() ? body.place : undefined
+      if (place?.image?.b64) images.push(place.image)
       for (const o of objects) if (o.hasImage && o.image) images.push(o.image)
       images.push(body.page)
       const raw = await generateText({
@@ -196,7 +222,14 @@ export async function POST(req: NextRequest) {
           Boolean(body.cover),
           strList(body.characters, 12),
           typeof body.setting === 'string' ? body.setting.trim().slice(0, 300) : '',
-          typeof body.clothing === 'string' ? body.clothing.trim().slice(0, 200) : ''
+          typeof body.clothing === 'string' ? body.clothing.trim().slice(0, 200) : '',
+          place
+            ? {
+                name: place.name.trim().slice(0, 200),
+                layout: typeof place.layout === 'string' ? place.layout.slice(0, 1200) : '',
+                hasImage: Boolean(place.image?.b64),
+              }
+            : undefined
         ),
         images,
         json: true,

@@ -182,3 +182,45 @@ export function castForPage(
       mentions(text, c.name.trim().split(/\s+/)[0])
   )
 }
+
+/** Loose key for matching a scene's setting to a place ("The kitchen, at home" ~ "kitchen at home"). */
+export function placeKey(setting: string): string {
+  return setting
+    .toLowerCase()
+    .replace(/[‘’']/g, '')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !['the', 'a', 'an', 'of', 'in', 'at', 'on'].includes(w))
+    .join(' ')
+}
+
+/** The place a page is set in, by its scene's setting (if both exist). */
+export function placeForPage<T extends { name: string }>(
+  places: T[] | undefined,
+  flow: StoryFlow | null,
+  pageIndex: number
+): T | undefined {
+  const here = flow ? sceneOf(flow, pageIndex) : null
+  if (!here?.scene.setting.trim()) return undefined
+  const key = placeKey(here.scene.setting)
+  return (places ?? []).find((p) => placeKey(p.name) === key)
+}
+
+/**
+ * The paragraph that locks a place's look. `imageRef` is the 1-based position
+ * of its reference picture in the request, when it was sent.
+ */
+export function placeClause(place: { name: string; layout: string }, imageRef?: number): string {
+  const bits = [`PLACE — ${place.name.trim()} looks the same every time the book shows it.`]
+  if (imageRef) {
+    bits.push(
+      `Image ${imageRef} shows this same place as already drawn in the book: keep its layout exactly — ` +
+        'the same furniture and fixed features in the same positions (which wall, left or right, near ' +
+        'or far), the same sizes next to the characters, the same wall, floor and furniture colours and ' +
+        'textures, the same windows, doors and lights. The camera angle and the moment may change; the ' +
+        'place itself must not.'
+    )
+  }
+  if (place.layout.trim()) bits.push(`Layout to keep: ${place.layout.trim()}`)
+  return bits.join(' ')
+}
