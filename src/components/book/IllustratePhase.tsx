@@ -39,6 +39,8 @@ import {
   bookFlow,
   checkPageObjects,
   outfitFor,
+  paintLetteredCover,
+  type TitleCheck,
   placeFor,
   pageClothing,
   pageObjects,
@@ -478,8 +480,11 @@ function CoverPanel({
   // Like the page cards: a candidate is a freshly made cover awaiting yes/no,
   // held in state so the saved cover is untouched until she accepts.
   const [candidate, setCandidate] = useState<Blob | null>(null)
+  const [candidateTitle, setCandidateTitle] = useState<TitleCheck | undefined>()
+  const [coverStatus, setCoverStatus] = useState<string | null>(null)
   const [suggestOpen, setSuggestOpen] = useState(false)
   const [instruction, setInstruction] = useState('')
+  const lettered = Boolean(book.paintedTitle && book.title.trim())
 
   const sheetUrl = useBlobUrl(book.style.characterSheet)
   const candidateUrl = useBlobUrl(candidate)
@@ -511,18 +516,23 @@ function CoverPanel({
     setBusy(true)
     try {
       await saveStyle({ descriptor, palette, characters })
-      const blob = await generateReferenceSheet({
-        ...book.style,
-        descriptor,
-        palette,
-        characters,
-      })
-      await saveStyle({ characterSheet: blob })
-      toast.success('Cover ready')
+      const style = { ...book.style, descriptor, palette, characters }
+      if (lettered) {
+        const res = await paintLetteredCover(book, style, setCoverStatus)
+        await saveStyle({ characterSheet: res.image })
+        if (res.titleCheck && !res.titleCheck.ok) {
+          toast(`Cover ready, but check the title: ${res.titleCheck.issues[0]}`, { icon: '⚠️', duration: 8000 })
+        } else toast.success('Cover ready')
+      } else {
+        const blob = await generateReferenceSheet(style)
+        await saveStyle({ characterSheet: blob })
+        toast.success('Cover ready')
+      }
     } catch (e) {
       handleError(e)
     } finally {
       setBusy(false)
+      setCoverStatus(null)
     }
   }
 
@@ -532,17 +542,20 @@ function CoverPanel({
     setBusy(true)
     try {
       await saveStyle({ descriptor, palette, characters })
-      const blob = await generateReferenceSheet({
-        ...book.style,
-        descriptor,
-        palette,
-        characters,
-      })
-      setCandidate(blob)
+      const style = { ...book.style, descriptor, palette, characters }
+      if (lettered) {
+        const res = await paintLetteredCover(book, style, setCoverStatus)
+        setCandidate(res.image)
+        setCandidateTitle(res.titleCheck)
+      } else {
+        setCandidate(await generateReferenceSheet(style))
+        setCandidateTitle(undefined)
+      }
     } catch (e) {
       handleError(e)
     } finally {
       setBusy(false)
+      setCoverStatus(null)
     }
   }
 
@@ -554,9 +567,12 @@ function CoverPanel({
       const blob = await refineImage(
         book.style,
         book.style.characterSheet,
-        instruction.trim()
+        instruction.trim(),
+        [],
+        lettered ? book.title : undefined
       )
       setCandidate(blob)
+      setCandidateTitle(undefined)
     } catch (e) {
       handleError(e)
     } finally {
@@ -575,6 +591,7 @@ function CoverPanel({
 
   function keepCurrent() {
     setCandidate(null)
+    setCandidateTitle(undefined)
     toast('Kept your current cover')
   }
 
@@ -627,8 +644,8 @@ function CoverPanel({
         </span>
       )}
       {busy && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-xs font-semibold text-white">
-          Painting…
+        <div className="absolute inset-0 flex items-center justify-center bg-black/40 px-1 text-center text-xs font-semibold text-white">
+          {coverStatus ?? 'Painting…'}
         </div>
       )}
     </div>
@@ -690,6 +707,24 @@ function CoverPanel({
             className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent"
           />
         </Field>
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm">
+          <input
+            type="checkbox"
+            checked={Boolean(book.paintedTitle)}
+            onChange={(e) =>
+              patchBook(book.id, { paintedTitle: e.target.checked, showCoverTitle: !e.target.checked })
+            }
+            className="mt-0.5 h-4 w-4 accent-[color:var(--accent)]"
+          />
+          <span>
+            <span className="font-semibold">✨ Letter the title into the cover art</span>
+            <span className="block text-xs text-muted">
+              Big, bubbly, colorful title lettering painted as part of the picture, instead of plain
+              typed text. We read it back and repaint if it’s misspelled or too close to the edge.
+              {book.paintedTitle && hasCover && ' Click “Start over” to repaint the cover with it.'}
+            </span>
+          </span>
+        </label>
       </div>
 
       {candidate ? (
@@ -697,7 +732,24 @@ function CoverPanel({
         <div className="mt-4">
           <p className="mb-2 text-sm font-semibold">
             Do you like this new cover?
+            {candidateTitle && (
+              <span
+                className={cn(
+                  'ml-2 text-xs font-semibold',
+                  candidateTitle.ok ? 'text-[#2e7d5b]' : 'text-[color:var(--warn)]'
+                )}
+              >
+                {candidateTitle.ok ? '✓ Title spelled right and placed safely' : '⚠ Check the title'}
+              </span>
+            )}
           </p>
+          {candidateTitle && !candidateTitle.ok && (
+            <ul className="mb-2 max-w-md list-disc pl-5 text-xs text-muted">
+              {candidateTitle.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          )}
           <div className="grid max-w-md grid-cols-2 gap-3">
             <figure>
               <div className="aspect-square w-full overflow-hidden rounded-xl border border-border bg-surface-2">

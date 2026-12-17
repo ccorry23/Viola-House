@@ -111,8 +111,17 @@ async function callIllustrate(payload: unknown): Promise<Blob> {
 }
 
 /** Generate the one-time character reference sheet. */
-export async function generateReferenceSheet(style: StyleLock): Promise<Blob> {
-  return callIllustrate({ mode: 'reference', style: stylePayload(style) })
+export async function generateReferenceSheet(
+  style: StyleLock,
+  opts: { title?: string; paintTitle?: boolean; emphasis?: string[] } = {}
+): Promise<Blob> {
+  return callIllustrate({
+    mode: 'reference',
+    style: stylePayload(style),
+    title: opts.title,
+    paintTitle: opts.paintTitle,
+    emphasis: opts.emphasis?.length ? opts.emphasis : undefined,
+  })
 }
 
 /**
@@ -135,6 +144,8 @@ export async function generatePageImage(
     place?: { name: string; layout: string; items?: string[]; image?: Blob }
     /** The scene's locked outfits (+ the picture they came from). */
     outfit?: { text: string; image?: Blob }
+    /** The cover has the title lettered in (pages must not copy it). */
+    coverHasTitle?: boolean
   } = {}
 ): Promise<Blob> {
   const referenceImageB64 = style.characterSheet
@@ -157,6 +168,7 @@ export async function generatePageImage(
     objects: await objectPayload(extras.objects ?? []),
     sceneNote: extras.sceneNote?.trim() || undefined,
     emphasis: extras.emphasis?.length ? extras.emphasis : undefined,
+    coverHasTitle: extras.coverHasTitle || undefined,
     story: extras.story,
     previousPage:
       extras.previousImage && extras.story?.previousSameScene
@@ -213,7 +225,9 @@ export async function refineImage(
   style: StyleLock,
   currentImage: Blob,
   instruction: string,
-  objects: StoryObject[] = []
+  objects: StoryObject[] = [],
+  /** Editing a cover with a lettered title: keep it exactly. */
+  keepTitle?: string
 ): Promise<Blob> {
   const baseImageB64 = await blobToBase64(currentImage)
   return callIllustrate({
@@ -222,6 +236,7 @@ export async function refineImage(
     baseImageB64,
     instruction,
     objects: await objectPayload(objects),
+    keepTitle,
   })
 }
 
