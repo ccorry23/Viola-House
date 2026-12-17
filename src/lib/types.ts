@@ -224,6 +224,9 @@ export interface Book {
    * Whether to print the title on the cover. Off is useful when the cover art
    * already includes the title. Defaults to on (undefined).
    */
+  /** The AI letters the title into the cover art (fun, bubbly lettering),
+   *  checked for spelling and safe placement; the typed title is then off. */
+  paintedTitle?: boolean
   showCoverTitle?: boolean
   /**
    * Whether to print the author byline on the cover. Off is useful when the

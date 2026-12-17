@@ -1,7 +1,13 @@
 'use client'
 
 import { db, patchPage, patchStoryObject, setPageImageWithHistory } from '@/lib/db/dexie'
-import { compactImage, generatePageImage, refineImage } from '@/lib/images/client'
+import {
+  compactImage,
+  generatePageImage,
+  generateReferenceSheet,
+  refineImage,
+} from '@/lib/images/client'
+import { BLEED_IN, TRIM_SIZES, type TrimId } from '@/lib/kdp/constants'
 import type {
   Book,
   CastMember,
@@ -595,6 +601,7 @@ export async function paintPageWithChecks(
       previousImage,
       place,
       outfit,
+      coverHasTitle: book.paintedTitle,
     })
     opts.onStatus?.('Checking the picture…')
     try {
@@ -713,6 +720,104 @@ export async function fixObjectOnAllPages(
     if (a && b && a.scene.id === b.scene.id) await patchPage(p.id, { paintedWithPrevAt: prevAt })
   }
   return { fixed, failed }
+}
+
+// ---- Lettered cover title ----------------------------------------------------
+
+export interface TitleCheck {
+  ok: boolean
+  /** What the title actually says in the picture. */
+  read: string
+  issues: string[]
+  /** What to stress on a repaint. */
+  fixes: string[]
+}
+
+const titleLetters = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u02bc`]/g, "'")
+    .replace(/[^a-z0-9']/g, '')
+
+/** How far (as a fraction of the printed front cover) text must stay from every edge. */
+const TITLE_MARGIN = 0.07
+
+/**
+ * Read a lettered cover's title back and check it: spelled exactly like the
+ * book's title, nothing else written, and far enough from every edge once the
+ * picture is fitted to the printed cover (wide pictures lose their sides on a
+ * tall book, so the margin is measured on the part that actually prints).
+ */
+export async function checkCoverTitle(image: Blob, title: string, trimSize: TrimId): Promise<TitleCheck> {
+  const res = await callObjects<{ text: string; box: number[] | null; otherText: string[] }>({
+    mode: 'title',
+    image: await compactImage(image, 1024),
+  })
+  const issues: string[] = []
+  const fixes: string[] = []
+  const want = title.trim()
+  if (!res.text) {
+    issues.push('No title lettering was found on the cover.')
+    fixes.push(`Letter the title "${want}" clearly in the upper part of the cover.`)
+  } else if (titleLetters(res.text) !== titleLetters(want)) {
+    issues.push(`The title reads "${res.text}" instead of "${want}".`)
+    fixes.push(`Spell the title EXACTLY "${want}" \u2014 check every letter and the apostrophes.`)
+  }
+  if (res.otherText?.length) {
+    issues.push(`There are other words on the cover: ${res.otherText.join(', ')}.`)
+    fixes.push('Letter only the title \u2014 no author name, tagline, signs or other words anywhere.')
+  }
+  if (res.box) {
+    const bmp = await createImageBitmap(image)
+    const imgAspect = bmp.width / bmp.height
+    bmp.close?.()
+    const trim = TRIM_SIZES[trimSize]
+    const panelAspect = (trim.w + BLEED_IN) / (trim.h + BLEED_IN * 2)
+    // The part of the picture that prints after it's fitted to the cover.
+    const vx = imgAspect > panelAspect ? panelAspect / imgAspect : 1
+    const vy = imgAspect > panelAspect ? 1 : imgAspect / panelAspect
+    const [y0, x0, y1, x1] = res.box.map((n) => Math.max(0, Math.min(1000, n)) / 1000)
+    const left = (x0 - (1 - vx) / 2) / vx
+    const right = ((1 + vx) / 2 - x1) / vx
+    const top = (y0 - (1 - vy) / 2) / vy
+    const bottom = ((1 + vy) / 2 - y1) / vy
+    if (Math.min(left, right, top, bottom) < TITLE_MARGIN) {
+      issues.push('The title is too close to the edge of the cover and could be cut off or rejected by KDP.')
+      fixes.push(
+        'Make the title a little smaller and keep it well inside the cover \u2014 at least a tenth of the ' +
+          'width away from the left and right sides and from the top.'
+      )
+    }
+  }
+  return { ok: issues.length === 0, read: res.text, issues, fixes }
+}
+
+/**
+ * Paint a cover with the title lettered in, then read it back; if it's
+ * misspelled, has extra words or sits too close to an edge, repaint with that
+ * stressed (up to 2 more times). Returns the first good one, else the last.
+ */
+export async function paintLetteredCover(
+  book: Book,
+  style: Book['style'],
+  onStatus?: (s: string) => void
+): Promise<{ image: Blob; titleCheck?: TitleCheck }> {
+  let emphasis: string[] = []
+  let last: { image: Blob; titleCheck?: TitleCheck } | null = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) onStatus?.(`Fixing the title (try ${attempt + 1} of 3)…`)
+    const image = await generateReferenceSheet(style, { title: book.title, paintTitle: true, emphasis })
+    onStatus?.('Checking the title…')
+    try {
+      const titleCheck = await checkCoverTitle(image, book.title, book.trimSize)
+      last = { image, titleCheck }
+      if (titleCheck.ok) return last
+      emphasis = titleCheck.fixes
+    } catch {
+      return { image }
+    }
+  }
+  return last!
 }
 
 export { ObjectsError }

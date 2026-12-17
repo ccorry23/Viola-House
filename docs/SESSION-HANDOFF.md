@@ -26,6 +26,15 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Lettered cover title** (`book.paintedTitle`): a "✨ Letter the title into the
+  cover art" checkbox on the Illustrate cover card. When on, the cover is painted
+  with big bubbly title lettering (`titleLettering` / `BASE_STYLE_LETTERED_COVER`
+  in `lib/images/prompt.ts`), then read back by the vision model
+  (`checkCoverTitle`, objects route mode `title`) for spelling, extra words and
+  distance from the trim edges; up to 2 repaints with a targeted emphasis
+  (`paintLetteredCover`). Turning it on switches off the typed title overlay;
+  page prompts get `IGNORE_COVER_TITLE`, and refining the cover keeps the title
+  (`keepTitle`).
 - **Clothes locked per scene** (`book.sceneOutfits`, `SceneOutfit` keyed by
   `sceneKey(scene)` = place key + first page, so it survives a story re-read):
   the first page painted in a scene has each character's outfit written down

@@ -47,6 +47,11 @@ interface OutfitBody {
   image: Img
 }
 
+interface TitleBody {
+  mode: 'title'
+  image: Img
+}
+
 interface CheckBody {
   mode: 'check'
   pageText: string
@@ -95,7 +100,7 @@ const strList = (v: unknown, max = 8) =>
  * Stateless, like /api/illustrate: the client sends everything it needs.
  */
 export async function POST(req: NextRequest) {
-  let body: DetectBody | FlowBody | PlaceBody | OutfitBody | CheckBody
+  let body: DetectBody | FlowBody | PlaceBody | OutfitBody | TitleBody | CheckBody
   try {
     body = await req.json()
   } catch {
@@ -225,6 +230,34 @@ export async function POST(req: NextRequest) {
       const parsed = parseJson(raw) as { outfits?: unknown } | null
       const outfits = typeof parsed?.outfits === 'string' ? parsed.outfits.trim().slice(0, 1200) : ''
       return NextResponse.json({ outfits })
+    }
+
+    if (body.mode === 'title') {
+      if (!body.image?.b64) return NextResponse.json({ text: '', box: null, otherText: [] })
+      const raw = await generateText({
+        system: OBJECT_SYSTEM,
+        prompt:
+          'This is a picture-book cover with the title lettered into the art. Read the TITLE exactly as ' +
+          'it is written in the picture \u2014 copy the spelling letter by letter, including any mistakes, ' +
+          'missing or extra letters, and apostrophes; do not correct it. Give the bounding box around ALL ' +
+          'of the title lettering as [ymin, xmin, ymax, xmax] scaled 0\u20131000. List any OTHER words ' +
+          'or letters anywhere in the picture (author name, tagline, signs, gibberish) in "otherText". ' +
+          'Return JSON only: {"text":"...","box":[ymin,xmin,ymax,xmax],"otherText":["..."]} \u2014 use ' +
+          '"text":"" and "box":null if there is no title.',
+        images: [body.image],
+        json: true,
+        temperature: 0,
+      })
+      const parsed = parseJson(raw) as { text?: unknown; box?: unknown; otherText?: unknown } | null
+      const box =
+        Array.isArray(parsed?.box) && parsed.box.length === 4 && parsed.box.every((n) => typeof n === 'number')
+          ? (parsed.box as number[])
+          : null
+      return NextResponse.json({
+        text: typeof parsed?.text === 'string' ? parsed.text.trim().slice(0, 200) : '',
+        box,
+        otherText: strList(parsed?.otherText, 6),
+      })
     }
 
     if (body.mode === 'check') {

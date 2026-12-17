@@ -252,7 +252,14 @@ export function PublishPhase({
               }
               className="h-4 w-4 accent-[color:var(--accent)]"
             />
-            <span>Show the title on the cover</span>
+            <span>
+              Show the title on the cover
+              {book.paintedTitle && (
+                <span className="block text-xs font-normal text-muted">
+                  Your title is lettered into the cover art (Illustrate tab), so the typed title is off.
+                </span>
+              )}
+            </span>
           </label>
           <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm font-semibold">
             <input

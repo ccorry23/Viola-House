@@ -62,6 +62,13 @@ interface Body {
   place?: { name: string; layout: string; items?: string[]; imageB64?: string; mime?: string }
   /** For 'page': the scene's locked outfits (+ the picture they came from). */
   outfit?: { text: string; imageB64?: string; mime?: string }
+  /** For 'reference': letter this title into the cover art. */
+  title?: string
+  paintTitle?: boolean
+  /** For 'refine' of a lettered cover: keep this title exactly. */
+  keepTitle?: string
+  /** For 'page': the cover has the title lettered in (don't copy it). */
+  coverHasTitle?: boolean
 }
 
 /** Never send more reference pictures than the model handles well. */
@@ -145,9 +152,18 @@ export async function POST(req: NextRequest) {
 
   const prompt =
     body.mode === 'reference'
-      ? buildReferencePrompt(body.style)
+      ? buildReferencePrompt(body.style, {
+          title: typeof body.title === 'string' ? body.title.slice(0, 120) : undefined,
+          paintTitle: body.paintTitle === true,
+          emphasis: body.emphasis,
+        })
       : body.mode === 'refine'
-        ? buildRefinePrompt(body.style, body.instruction!, objectInputs)
+        ? buildRefinePrompt(
+            body.style,
+            body.instruction!,
+            objectInputs,
+            typeof body.keepTitle === 'string' ? body.keepTitle.slice(0, 120) : undefined
+          )
         : body.mode === 'character'
           ? buildCharacterPrompt(
               body.style,
@@ -173,6 +189,7 @@ export async function POST(req: NextRequest) {
               hasPlaceImage: Boolean(placeImage),
               outfits: outfit?.text.slice(0, 1200),
               hasOutfitImage: Boolean(outfitImage),
+              coverHasTitle: body.coverHasTitle === true,
             })
 
   // Assemble the reference images per mode. The cover always goes first so the

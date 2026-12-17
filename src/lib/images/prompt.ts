@@ -82,6 +82,31 @@ const PAGE_TEXT_AREA =
 
 // Covers: despite the no-text rule the model sometimes renders a title; if it
 // does, it must stay clear of the edges so it can't be clipped at trim.
+// Base style for a cover whose title is lettered into the art: the same as
+// BASE_STYLE but without the "no text" ban (the title is the one allowed text).
+const BASE_STYLE_LETTERED_COVER =
+  'Professional children\'s picture-book illustration. Full-bleed art that fills the whole frame. ' +
+  'Warm, friendly, age-appropriate for young children.'
+
+/** Fun, bubbly title lettering painted into the cover, spelled exactly and kept clear of the edges. */
+function titleLettering(title: string): string {
+  return (
+    `Letter the book's title right into the illustration as part of the art: "${title.trim()}". ` +
+    'Spell it EXACTLY as written here \u2014 every letter, apostrophe and space, nothing added or ' +
+    'left out, no other words anywhere (no author name, no tagline, no signature). Make it a bubbly, ' +
+    'playful picture-book title: big chunky rounded letters with a little bounce, bright colours from ' +
+    'the palette, a soft outline and gentle shadow so it pops against the art, easy for a child to ' +
+    'read. Put it in the upper part of the cover, fully inside the frame with generous space from ' +
+    'every edge \u2014 at least a tenth of the width away from the left and right sides and the top ' +
+    '\u2014 and do not cover any character\u2019s face. Keep the lower part of the cover free of text.'
+  )
+}
+
+/** Pages: the cover's title lettering is not part of the art to copy. */
+export const IGNORE_COVER_TITLE =
+  'The cover image includes the book\u2019s title lettering: that is NOT part of the art \u2014 never ' +
+  'copy it or draw any words, letters or title on this page.'
+
 const COVER_SAFE_TEXT =
   'If any title or lettering appears, keep it well inside the top and side safe area, never touching ' +
   'the edges, so it cannot be clipped when the cover is trimmed.'
@@ -111,6 +136,8 @@ export interface PageExtras {
    *  reference picture is sent (after the previous page). */
   place?: { name: string; layout: string; items?: string[] }
   hasPlaceImage?: boolean
+  /** The cover (image 1) has the title lettered in; pages must not copy it. */
+  coverHasTitle?: boolean
   /** The scene's locked outfits, and whether their reference picture is sent
    *  (after the place picture). */
   outfits?: string
@@ -174,6 +201,7 @@ export function buildPagePrompt(
     note ? `Scene composition (follow exactly): ${note.replace(/[.!?]*$/, '.')}` : '',
     referenceClause,
     hasCover ? COVER_STYLE_ONLY : '',
+    hasCover && extras.coverHasTitle ? IGNORE_COVER_TITLE : '',
     CHARACTER_FRAMING,
     SCENE_MATCHES_TEXT,
     objectClause(objects, firstObject),
@@ -226,11 +254,18 @@ export function buildCharacterPrompt(
 export function buildRefinePrompt(
   style: StylePromptInput,
   instruction: string,
-  objects: ObjectPromptInput[] = []
+  objects: ObjectPromptInput[] = [],
+  /** Editing a cover with a lettered title: keep it exactly. */
+  keepTitle?: string
 ): string {
   return [
-    BASE_STYLE,
+    keepTitle ? BASE_STYLE_LETTERED_COVER : BASE_STYLE,
     styleClause(style),
+    keepTitle
+      ? `This cover has the title "${keepTitle.trim()}" lettered into it: keep that lettering exactly ` +
+        '\u2014 the same words and spelling, style, colours and position, clear of the edges \u2014 ' +
+        'unless the change asked for is about the title. Add no other text.'
+      : '',
     'Here is an existing illustration (image 1). Use it as the starting point and make ' +
       `only this change: "${instruction.trim()}".`,
     objectClause(objects, 2),
@@ -248,19 +283,28 @@ export function buildRefinePrompt(
  * look for the whole book and is reused as the style/character reference on
  * every page.
  */
-export function buildReferencePrompt(style: StylePromptInput): string {
+export function buildReferencePrompt(
+  style: StylePromptInput,
+  opts: { title?: string; paintTitle?: boolean; emphasis?: string[] } = {}
+): string {
+  const lettered = Boolean(opts.paintTitle && opts.title?.trim())
+  const fixes = (opts.emphasis ?? []).map((f) => f.trim()).filter(Boolean)
   return [
-    BASE_STYLE,
+    lettered ? BASE_STYLE_LETTERED_COVER : BASE_STYLE,
     styleClause(style),
     'Create the front cover illustration for this book: a warm, inviting full-bleed ' +
       'scene featuring the main character(s) prominently and capturing the story\'s ' +
       'mood, clearly and consistently designed so the same characters and style can ' +
       'be carried across every page of the book.',
+    lettered ? titleLettering(opts.title!) : '',
+    fixes.length
+      ? `IMPORTANT \u2014 a previous attempt got this wrong; this time make sure: ${fixes.join(' ')}`
+      : '',
     'No artist signature, watermark, logos, brand names or characters from other books, films or games.',
     ANATOMY,
     SAFE_BEHAVIOUR,
     SAFE_FRAMING,
-    COVER_SAFE_TEXT,
+    lettered ? '' : COVER_SAFE_TEXT,
   ]
     .filter(Boolean)
     .join(' ')
