@@ -11,8 +11,8 @@ import { mentions, objectsForPage } from './match'
 
 /** Bump when the story read starts returning new fields, so existing books
  *  are read again once (v2: per-page characters, scene clothing, suggested
- *  recurring characters). */
-export const FLOW_VERSION = 2
+ *  recurring characters; v3: per-page character state read with look-ahead). */
+export const FLOW_VERSION = 3
 
 /** Can this flow be used for these pages? It must cover exactly these pages,
  *  and either match the current text or have been hand-edited by the author
@@ -50,17 +50,36 @@ export interface StoryContext {
   /** What characters wear in this scene, when the story calls for it. */
   clothing?: string
   shows?: string
+  /** How each character must be at this moment (awake/asleep, where, what's on them). */
+  state?: string
   previousShows?: string
   /** True when the previous page is in the same scene (its picture can be sent). */
   previousSameScene: boolean
+  /** The NEXT page, when it's in the same scene: what it shows, the state it
+   *  needs, and its text — this picture must lead into it, not contradict it. */
+  next?: { shows?: string; state?: string; text?: string }
   /** Other places in the book this page must NOT drift to. */
   elsewhere: string[]
 }
 
-export function storyContext(flow: StoryFlow, pageIndex: number): StoryContext | null {
+export function storyContext(
+  flow: StoryFlow,
+  pageIndex: number,
+  /** Page texts by index, so the next page's own words can be included. */
+  texts?: string[]
+): StoryContext | null {
   const here = sceneOf(flow, pageIndex)
   if (!here) return null
   const prev = pageIndex > 0 ? sceneOf(flow, pageIndex - 1) : null
+  const after = pageIndex + 1 < flow.pages.length ? sceneOf(flow, pageIndex + 1) : null
+  const nextFlow = after && after.scene.id === here.scene.id ? flow.pages[pageIndex + 1] : undefined
+  const next = nextFlow
+    ? {
+        shows: nextFlow.shows?.trim() || undefined,
+        state: nextFlow.state?.trim() || undefined,
+        text: texts?.[pageIndex + 1]?.trim().slice(0, 600) || undefined,
+      }
+    : undefined
   const elsewhere = [
     ...new Set(
       flow.scenes
@@ -78,10 +97,38 @@ export function storyContext(flow: StoryFlow, pageIndex: number): StoryContext |
     pageCharacters: (flow.pages[pageIndex]?.characters ?? []).map((c) => c.trim()).filter(Boolean),
     clothing: here.scene.clothing?.trim() || undefined,
     shows: flow.pages[pageIndex]?.shows?.trim() || undefined,
+    state: flow.pages[pageIndex]?.state?.trim() || undefined,
     previousShows: prev ? flow.pages[pageIndex - 1]?.shows?.trim() || undefined : undefined,
     previousSameScene: Boolean(prev && prev.scene.id === here.scene.id),
+    next: next && (next.shows || next.state || next.text) ? next : undefined,
     elsewhere,
   }
+}
+
+/**
+ * What must be true in this picture so it agrees with the pages around it —
+ * shared by the painter and the after-painting check. Empty when there's
+ * nothing to say.
+ */
+export function continuityClause(ctx: Pick<StoryContext, 'state' | 'next'>): string {
+  const bare = (s: string) => s.trim().replace(/[\s.;,]+$/, '')
+  const bits: string[] = []
+  if (ctx.state) bits.push(`At this moment: ${bare(ctx.state)}.`)
+  if (ctx.next) {
+    const n = ctx.next
+    const what = [
+      n.text ? `its text says "${n.text.trim()}"` : '',
+      n.shows ? `its picture shows: ${bare(n.shows)}` : '',
+      n.state ? `there: ${bare(n.state)}` : '',
+    ].filter(Boolean)
+    bits.push(
+      `The NEXT page continues this same scene — ${what.join('; ')}. This picture must lead into ` +
+        'it and never contradict it: a character who is asleep, lying down, hiding, hurt, inside ' +
+        'something, or wearing or holding something on the next page should already be that way ' +
+        'here, unless THIS page’s text shows it happening or changing.'
+    )
+  }
+  return bits.join(' ')
 }
 
 /**
@@ -111,6 +158,8 @@ export function storyContextClause(ctx: StoryContext, previousImageRef?: number)
     )
   }
   if (ctx.shows) bits.push(`This page's picture should show: ${ctx.shows}`)
+  const continuity = continuityClause(ctx)
+  if (continuity) bits.push(`CONTINUITY — ${continuity}`)
   if (previousImageRef) {
     bits.push(
       `Image ${previousImageRef} is the PREVIOUS page of this same scene: continue from it — the same ` +

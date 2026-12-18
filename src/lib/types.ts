@@ -115,8 +115,11 @@ export interface StoryFlow {
   scannedAt: number
   scenes: StoryScene[]
   /** Per page (by index): what the picture should show, which story objects
-   *  are physically in it (by registry name), and who is in the picture. */
-  pages: { shows: string; objects: string[]; characters?: string[] }[]
+   *  are physically in it (by registry name), who is in the picture, and
+   *  "state" — how each character must be at that moment (asleep in bed with a
+   *  sock on his head), read with the LATER pages in mind so a picture doesn't
+   *  contradict the page after it. */
+  pages: { shows: string; objects: string[]; characters?: string[]; state?: string }[]
   /** Which version of the story read produced this (see FLOW_VERSION). */
   version?: number
   /** The author adjusted scenes; an automatic re-read won't overwrite it. */

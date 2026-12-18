@@ -26,6 +26,16 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Look-ahead continuity** (FLOW_VERSION 3): the story read now returns a
+  per-page `state` (how each character is at that moment — asleep in bed with a
+  sock on his head) read against the LATER pages too, so an earlier page of a
+  scene doesn't show the dog awake when the next page says he's asleep.
+  `storyContext(flow, i, texts)` adds `state` and `next` (the next page's text,
+  plan and state when it's in the same scene); `continuityClause` puts it in the
+  page prompt and in the after-painting check (`continuity` on mode `check`), so
+  auto-fix repaints a contradicting picture. Existing books are re-read once
+  automatically (hand-edited flows keep their scenes but still get the next-page
+  text).
 - **Lettered cover title** (`book.paintedTitle`): a "✨ Letter the title into the
   cover art" checkbox on the Illustrate cover card. When on, the cover is painted
   with big bubbly title lettering (`titleLettering` / `BASE_STYLE_LETTERED_COVER`

@@ -65,7 +65,8 @@ export function buildCheckPrompt(
   setting = '',
   clothing = '',
   place?: { name: string; layout: string; hasImage: boolean; items?: string[] },
-  outfit?: { text: string; hasImage: boolean }
+  outfit?: { text: string; hasImage: boolean },
+  continuity = ''
 ): string {
   const placeRef = place?.hasImage ? (hasCover ? 2 : 1) : 0
   const outfitRef = outfit?.hasImage ? (hasCover ? 2 : 1) + (placeRef ? 1 : 0) : 0
@@ -113,6 +114,12 @@ export function buildCheckPrompt(
         '. Flag a character whose clothing clearly differs \u2014 a different garment, colour, pattern or ' +
         'print, a missing or added piece (socks, cardigan, hair clip, glasses) \u2014 unless this ' +
         'page\u2019s text says they changed.'
+      : '',
+    continuity.trim()
+      ? `STORY CONTINUITY: ${continuity.trim()} Flag a picture that clearly contradicts this — ` +
+        'for example a character shown awake and playing when they must be asleep, standing when ' +
+        'they must be in bed, or missing something they must be wearing or holding. Say exactly how ' +
+        'to fix it.'
       : '',
     'SCENE: flag a picture that clearly contradicts the time of day, season or weather the text ' +
       'states (daylight on a night page, sunshine on a rainy page).' +
@@ -173,7 +180,16 @@ export function buildFlowPrompt(pages: string[], cast: string[], objects: string
       'scene and the pages before it — and "objects": which of these story objects are physically ' +
       'visible in that picture (not merely mentioned or remembered): ' +
       (objects.length ? objects.join(', ') : '(none listed — return [])') +
-      ' — and "characters": who is in that picture.',
+      ' — and "characters": who is in that picture — and "state": how each character in that ' +
+      'picture is at that exact moment (awake or asleep, standing, sitting or lying down, where they ' +
+      'are, anything on them or that they hold, e.g. "Max is asleep in his dog bed with a sock on his ' +
+      'head; Lucy is in bed under the star blanket"), or "" if nothing in particular.',
+    'LOOK AHEAD as well as back. A picture is wrong if the NEXT pages contradict it. When a later page ' +
+      'reveals something that must already be true earlier (page 8 says the dog is asleep in his bed ' +
+      'with a sock on his head, and no page in between says he lay down or put the sock on), then the ' +
+      'earlier pages of that scene must already show him that way — asleep, not awake and wagging. ' +
+      'Make "shows" and "state" agree with every page before AND after in the same scene; a state only ' +
+      'changes on the page whose text makes it change.',
     'Finally list the RECURRING characters (people or animals in the pictures on 2 or more pages, ' +
       'including the main character) with a short visual description an illustrator can lock: age, ' +
       'build, hair, skin tone, usual clothes, anything distinctive. Use what the story says; where it ' +
@@ -181,7 +197,8 @@ export function buildFlowPrompt(pages: string[], cast: string[], objects: string
       'child’s parent).',
     cast.length ? `Known characters: ${cast.join(', ')}.` : '',
     'Return JSON only: {"scenes":[{"setting":"...","time":"...","characters":["..."],"clothing":"",' +
-      '"summary":"..."}],"pages":[{"scene":0,"shows":"...","objects":["..."],"characters":["..."]}],' +
+      '"summary":"..."}],"pages":[{"scene":0,"shows":"...","objects":["..."],"characters":["..."],' +
+      '"state":"..."}],' +
       '"characters":[{"name":"...","description":"..."}]} — exactly one entry in "pages" per ' +
       `page, in order (${pages.length} pages).`,
     `The story, page by page:\n${numbered}`,

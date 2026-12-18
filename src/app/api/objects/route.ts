@@ -65,6 +65,8 @@ interface CheckBody {
   place?: { name: string; layout: string; items?: string[]; image?: Img }
   /** The scene's locked outfits, with the picture they were taken from. */
   outfit?: { text: string; image?: Img }
+  /** What must be true so this page agrees with the pages around it. */
+  continuity?: string
   sceneNote?: string
   objects: (CheckObjectInput & { image?: Img })[]
   cover?: Img
@@ -178,6 +180,7 @@ export async function POST(req: NextRequest) {
           shows: typeof o.shows === 'string' ? o.shows.trim().slice(0, 400) : '',
           objects: strList(o.objects, 8),
           characters: strList(o.characters, 8),
+          state: typeof o.state === 'string' ? o.state.trim().slice(0, 400) : '',
         }
       })
       for (let i = 0; i < flowPages.length; i++) if (flowPages[i].scene === -2) flowPages[i].scene = flowPages[i - 1].scene
@@ -199,7 +202,12 @@ export async function POST(req: NextRequest) {
         .slice(0, 8)
       return NextResponse.json({
         scenes,
-        pages: flowPages.map((p) => ({ shows: p.shows, objects: p.objects, characters: p.characters })),
+        pages: flowPages.map((p) => ({
+          shows: p.shows,
+          objects: p.objects,
+          characters: p.characters,
+          state: p.state || undefined,
+        })),
         characters,
       })
     }
@@ -291,7 +299,8 @@ export async function POST(req: NextRequest) {
             : undefined,
           outfit
             ? { text: outfit.text.trim().slice(0, 1200), hasImage: Boolean(outfit.image?.b64) }
-            : undefined
+            : undefined,
+          typeof body.continuity === 'string' ? body.continuity.trim().slice(0, 2000) : ''
         ),
         images,
         json: true,
