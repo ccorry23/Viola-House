@@ -43,6 +43,7 @@ import {
   type TitleCheck,
   placeFor,
   pageClothing,
+  pageContinuity,
   pageObjects,
   pageSetting,
   paintPageWithChecks,
@@ -983,6 +984,7 @@ function PageCard({
   const flow = bookFlow(book, pages)
   const here = flow ? sceneOf(flow, page.index) : null
   const shows = flow?.pages[page.index]?.shows
+  const state = flow?.pages[page.index]?.state
   // Continuity chain: this page was painted to follow the page before it (same
   // scene). If that page has been repainted since, this one may not match.
   const prevPage = pages.find((p) => p.index === page.index - 1)
@@ -1109,7 +1111,8 @@ function PageCard({
           pageSetting(freshBook, pages, page),
           pageClothing(freshBook, pages, page),
           placeFor(freshBook, pages, page, false),
-          outfitFor(freshBook, pages, page)
+          outfitFor(freshBook, pages, page),
+          pageContinuity(freshBook, pages, page)
         )
         setCandidateCheck(c)
       } catch {
@@ -1327,7 +1330,15 @@ function PageCard({
 
         {flow && here && (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            <span title={shows ? `Picture plan: ${shows}` : undefined}>
+            <span
+              title={
+                shows || state
+                  ? [shows && `Picture plan: ${shows}`, state && `At this moment: ${state}`]
+                      .filter(Boolean)
+                      .join('\n')
+                  : undefined
+              }
+            >
               📍 <span className="font-semibold">Scene {here.number}:</span>{' '}
               {sceneLabel(here.scene) || 'place not set'}
             </span>

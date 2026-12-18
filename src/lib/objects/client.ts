@@ -20,6 +20,7 @@ import type {
 } from '@/lib/types'
 import {
   castForPage,
+  continuityClause,
   FLOW_VERSION,
   flowUsable,
   sameCharacter,
@@ -85,7 +86,16 @@ export function pageObjects(book: Book, pages: Page[], page: Page): StoryObject[
 /** Where this page sits in the story (scene, setting, what to show), if known. */
 export function pageStory(book: Book, pages: Page[], page: Page): StoryContext | undefined {
   const flow = bookFlow(book, pages)
-  return (flow && storyContext(flow, page.index)) || undefined
+  if (!flow) return undefined
+  const texts: string[] = []
+  for (const p of pages) texts[p.index] = p.text
+  return storyContext(flow, page.index, texts) || undefined
+}
+
+/** What this page's picture must agree with on the pages around it (for the check). */
+export function pageContinuity(book: Book, pages: Page[], page: Page): string {
+  const story = pageStory(book, pages, page)
+  return story ? continuityClause(story) : ''
 }
 
 /** The cast references this page should carry (see castForPage). */
@@ -418,7 +428,7 @@ export async function scanStoryFlow(bookId: string, force = false): Promise<bool
       summary: string
       pages: number[]
     }[]
-    pages: { shows: string; objects: string[]; characters?: string[] }[]
+    pages: { shows: string; objects: string[]; characters?: string[]; state?: string }[]
     characters?: { name: string; description: string }[]
   }>({
     mode: 'flow',
@@ -497,7 +507,8 @@ export async function checkPageObjects(
   setting = '',
   clothing = '',
   place?: { name: string; layout: string; items?: string[]; image?: Blob },
-  outfit?: { text: string; image?: Blob }
+  outfit?: { text: string; image?: Blob },
+  continuity = ''
 ): Promise<{ check: ObjectCheck; issues: CheckIssue[] }> {
   const characters = pageCharacters(book, page)
   const names = [...characters, ...objects.map((o) => o.name)]
@@ -531,6 +542,7 @@ export async function checkPageObjects(
     outfit: outfit
       ? { text: outfit.text, image: outfit.image ? await compactImage(outfit.image, 768) : undefined }
       : undefined,
+    continuity,
     sceneNote: page.sceneNote ?? '',
     objects: objs,
     cover,
@@ -613,7 +625,8 @@ export async function paintPageWithChecks(
         setting,
         clothing,
         place,
-        outfit
+        outfit,
+        story ? continuityClause(story) : ''
       )
       last = { image, check, paintedWithPrevAt }
       if (check.status === 'pass') return last
@@ -640,7 +653,8 @@ export async function recheckPage(bookId: string, pageId: string): Promise<Objec
     pageSetting(book, pages, page),
     pageClothing(book, pages, page),
     placeFor(book, pages, page, false),
-    outfitFor(book, pages, page)
+    outfitFor(book, pages, page),
+    pageContinuity(book, pages, page)
   )
   await patchPage(pageId, { objectCheck: check })
   return check
