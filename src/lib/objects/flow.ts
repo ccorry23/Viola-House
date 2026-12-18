@@ -55,31 +55,40 @@ export interface StoryContext {
   previousShows?: string
   /** True when the previous page is in the same scene (its picture can be sent). */
   previousSameScene: boolean
-  /** The NEXT page, when it's in the same scene: what it shows, the state it
-   *  needs, and its text — this picture must lead into it, not contradict it. */
-  next?: { shows?: string; state?: string; text?: string }
+  /** The next pages of THIS scene, in order (up to LOOK_AHEAD_PAGES; it stops
+   *  where the scene changes): what each shows, the state it needs, and its
+   *  text — this picture must lead into them, not contradict them. */
+  ahead?: { page: number; shows?: string; state?: string; text?: string }[]
   /** Other places in the book this page must NOT drift to. */
   elsewhere: string[]
 }
 
+/** How many following pages of the same scene a picture is matched against. */
+export const LOOK_AHEAD_PAGES = 3
+
 export function storyContext(
   flow: StoryFlow,
   pageIndex: number,
-  /** Page texts by index, so the next page's own words can be included. */
+  /** Page texts by index, so the next pages' own words can be included. */
   texts?: string[]
 ): StoryContext | null {
   const here = sceneOf(flow, pageIndex)
   if (!here) return null
   const prev = pageIndex > 0 ? sceneOf(flow, pageIndex - 1) : null
-  const after = pageIndex + 1 < flow.pages.length ? sceneOf(flow, pageIndex + 1) : null
-  const nextFlow = after && after.scene.id === here.scene.id ? flow.pages[pageIndex + 1] : undefined
-  const next = nextFlow
-    ? {
-        shows: nextFlow.shows?.trim() || undefined,
-        state: nextFlow.state?.trim() || undefined,
-        text: texts?.[pageIndex + 1]?.trim().slice(0, 600) || undefined,
-      }
-    : undefined
+  // The following pages, read together, but only while the story stays in
+  // this scene: once it moves somewhere else, later pages don't apply here.
+  const ahead: NonNullable<StoryContext['ahead']> = []
+  for (let i = pageIndex + 1; i < flow.pages.length && ahead.length < LOOK_AHEAD_PAGES; i++) {
+    if (sceneOf(flow, i)?.scene.id !== here.scene.id) break
+    const p = flow.pages[i]
+    const item = {
+      page: i + 1,
+      shows: p?.shows?.trim() || undefined,
+      state: p?.state?.trim() || undefined,
+      text: texts?.[i]?.trim().slice(0, 500) || undefined,
+    }
+    if (item.shows || item.state || item.text) ahead.push(item)
+  }
   const elsewhere = [
     ...new Set(
       flow.scenes
@@ -100,7 +109,7 @@ export function storyContext(
     state: flow.pages[pageIndex]?.state?.trim() || undefined,
     previousShows: prev ? flow.pages[pageIndex - 1]?.shows?.trim() || undefined : undefined,
     previousSameScene: Boolean(prev && prev.scene.id === here.scene.id),
-    next: next && (next.shows || next.state || next.text) ? next : undefined,
+    ahead: ahead.length ? ahead : undefined,
     elsewhere,
   }
 }
@@ -110,22 +119,27 @@ export function storyContext(
  * shared by the painter and the after-painting check. Empty when there's
  * nothing to say.
  */
-export function continuityClause(ctx: Pick<StoryContext, 'state' | 'next'>): string {
+export function continuityClause(ctx: Pick<StoryContext, 'state' | 'ahead'>): string {
   const bare = (s: string) => s.trim().replace(/[\s.;,]+$/, '')
   const bits: string[] = []
   if (ctx.state) bits.push(`At this moment: ${bare(ctx.state)}.`)
-  if (ctx.next) {
-    const n = ctx.next
-    const what = [
-      n.text ? `its text says "${n.text.trim()}"` : '',
-      n.shows ? `its picture shows: ${bare(n.shows)}` : '',
-      n.state ? `there: ${bare(n.state)}` : '',
-    ].filter(Boolean)
+  if (ctx.ahead?.length) {
+    const pages = ctx.ahead.map((n) => {
+      const what = [
+        n.text ? `text "${n.text.trim()}"` : '',
+        n.shows ? `picture: ${bare(n.shows)}` : '',
+        n.state ? `state: ${bare(n.state)}` : '',
+      ].filter(Boolean)
+      return `page ${n.page} — ${what.join('; ')}.`
+    })
+    const one = pages.length === 1
     bits.push(
-      `The NEXT page continues this same scene — ${what.join('; ')}. This picture must lead into ` +
-        'it and never contradict it: a character who is asleep, lying down, hiding, hurt, inside ' +
-        'something, or wearing or holding something on the next page should already be that way ' +
-        'here, unless THIS page’s text shows it happening or changing.'
+      `${one ? 'The NEXT page continues' : `The next ${pages.length} pages continue`} this same ` +
+        `scene, in order: ${pages.join(' ')} Read ${one ? 'it' : 'them'} together as what happens ` +
+        `next. This picture must lead into ${one ? 'it' : 'them'} and never contradict ` +
+        `${one ? 'it' : 'them'}: a character who is asleep, lying down, hiding, hurt, inside ` +
+        'something, or wearing or holding something on a following page should already be that ' +
+        'way here, unless THIS page’s text, or a page in between, shows it happening or changing.'
     )
   }
   return bits.join(' ')
