@@ -159,7 +159,12 @@ export function buildCheckPrompt(
  * Read the whole story in order and work out where and when every page
  * happens, carrying the setting forward until the story really moves.
  */
-export function buildFlowPrompt(pages: string[], cast: string[], objects: string[]): string {
+export function buildFlowPrompt(
+  pages: string[],
+  cast: string[],
+  objects: string[],
+  places: string[] = []
+): string {
   const numbered = pages.map((t, i) => `Page ${i}: ${t.trim()}`).join('\n')
   return [
     'You are planning the illustrations of a picture book. Read the WHOLE story in order and track ' +
@@ -196,6 +201,10 @@ export function buildFlowPrompt(pages: string[], cast: string[], objects: string
       'says nothing, choose a clear, specific look that fits (a parent should plausibly look like the ' +
       'child’s parent).',
     cast.length ? `Known characters: ${cast.join(', ')}.` : '',
+    places.length
+      ? `Places already set up in this book: ${places.join('; ')}. When a scene happens in one of ` +
+        'these, use that name EXACTLY as its setting (do not reword it).'
+      : '',
     'Return JSON only: {"scenes":[{"setting":"...","time":"...","characters":["..."],"clothing":"",' +
       '"summary":"..."}],"pages":[{"scene":0,"shows":"...","objects":["..."],"characters":["..."],' +
       '"state":"..."}],' +

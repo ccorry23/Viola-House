@@ -36,7 +36,12 @@ To ship it:
   page prompt and in the after-painting check (`continuity` on mode `check`), so
   auto-fix repaints a contradicting picture. Existing books are re-read once
   automatically (hand-edited flows keep their scenes but still get the following
-  pages' text).
+  pages' text). The look-ahead only applies to characters in the picture, and
+  later reveals may be hidden/in shadow rather than shown early.
+- **Stable setting names on re-read** (FLOW_VERSION 4): the story read is told
+  the book's existing place names and `snapSetting` maps a reworded setting
+  ("Lucy's cozy bedroom") back to the known one, so a re-read doesn't cut scenes
+  off from their locked room look (`placeKey`) and clothes (`sceneKey`).
 - **Lettered cover title** (`book.paintedTitle`): a "✨ Letter the title into the
   cover art" checkbox on the Illustrate cover card. When on, the cover is painted
   with big bubbly title lettering (`titleLettering` / `BASE_STYLE_LETTERED_COVER`

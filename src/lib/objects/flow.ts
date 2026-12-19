@@ -11,8 +11,9 @@ import { mentions, objectsForPage } from './match'
 
 /** Bump when the story read starts returning new fields, so existing books
  *  are read again once (v2: per-page characters, scene clothing, suggested
- *  recurring characters; v3: per-page character state read with look-ahead). */
-export const FLOW_VERSION = 3
+ *  recurring characters; v3: per-page character state read with look-ahead;
+ *  v4: re-read once more with setting names kept to the book's places). */
+export const FLOW_VERSION = 4
 
 /** Can this flow be used for these pages? It must cover exactly these pages,
  *  and either match the current text or have been hand-edited by the author
@@ -139,7 +140,11 @@ export function continuityClause(ctx: Pick<StoryContext, 'state' | 'ahead'>): st
         `next. This picture must lead into ${one ? 'it' : 'them'} and never contradict ` +
         `${one ? 'it' : 'them'}: a character who is asleep, lying down, hiding, hurt, inside ` +
         'something, or wearing or holding something on a following page should already be that ' +
-        'way here, unless THIS page’s text, or a page in between, shows it happening or changing.'
+        'way here, unless THIS page’s text, or a page in between, shows it happening or changing. ' +
+        'This only applies to characters who are in THIS picture: never add someone just because they ' +
+        'are on a later page. And don’t paint the later moments early: something a later page ' +
+        'reveals (what made the noise, a surprise) may be hidden, in shadow or out of view here — ' +
+        'it just must not be shown as something different.'
     )
   }
   return bits.join(' ')
@@ -301,6 +306,40 @@ export function placeClause(
     )
   }
   return bits.join(' ')
+}
+
+/** Words of a setting that identify the place ("lucy bedroom"). */
+const placeWords = (s: string) =>
+  new Set(
+    placeKey(s)
+      .split(' ')
+      .filter((w) => w.length > 1 && w !== 'and')
+      .map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)) // "lucys" = "lucy"
+  )
+
+/**
+ * Keep a re-read's setting names stable. The story read can word the same room
+ * a little differently each time ("Lucy's bedroom" / "Lucy's cozy bedroom"),
+ * which would cut a scene off from its locked look and clothes. If a setting
+ * isn't an exact match for a known name but shares most of its words with one,
+ * use the known name. Different places ("Mom's bedroom") don't match.
+ */
+export function snapSetting(setting: string, known: string[]): string {
+  const key = placeKey(setting)
+  if (!key || known.some((k) => placeKey(k) === key)) return setting
+  const words = placeWords(setting)
+  let best = ''
+  let bestScore = 0
+  for (const k of known) {
+    const kw = placeWords(k)
+    const shared = [...words].filter((w) => kw.has(w)).length
+    const score = shared / new Set([...words, ...kw]).size
+    if (shared > 0 && score > bestScore) {
+      best = k
+      bestScore = score
+    }
+  }
+  return bestScore >= 0.5 ? best : setting
 }
 
 /** Stable key for a scene's outfits: its place + first page. */

@@ -32,6 +32,8 @@ interface FlowBody {
   pages: string[]
   cast?: string[]
   objects?: string[]
+  /** Names of places already set up, so scene settings keep those names. */
+  places?: string[]
 }
 
 interface PlaceBody {
@@ -152,7 +154,12 @@ export async function POST(req: NextRequest) {
       if (!pages.length) return NextResponse.json({ scenes: [], pages: [] })
       const raw = await generateText({
         system: OBJECT_SYSTEM,
-        prompt: buildFlowPrompt(pages, strList(body.cast, 20), strList(body.objects, 20)),
+        prompt: buildFlowPrompt(
+          pages,
+          strList(body.cast, 20),
+          strList(body.objects, 20),
+          strList(body.places, 30)
+        ),
         json: true,
         temperature: 0.2,
       })
