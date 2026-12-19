@@ -30,6 +30,7 @@ import {
   sceneKey,
   sceneLabel,
   sceneOf,
+  snapSetting,
   storyContext,
   type StoryContext,
 } from './flow'
@@ -419,6 +420,16 @@ export async function scanStoryFlow(bookId: string, force = false): Promise<bool
     (a, b) => a.index - b.index
   )
   if (!pages.length) return false
+  // Names this book already uses for its places (locked looks first, then the
+  // last read's settings, which the locked clothes are keyed on), so a re-read
+  // keeps them instead of rewording "Lucy's bedroom" into something new.
+  const knownPlaces = [
+    ...new Set(
+      [...(book.places ?? []).map((p) => p.name), ...(book.storyFlow?.scenes ?? []).map((s) => s.setting)]
+        .map((n) => n.trim())
+        .filter(Boolean)
+    ),
+  ].slice(0, 30)
   const res = await callObjects<{
     scenes: {
       setting: string
@@ -435,13 +446,14 @@ export async function scanStoryFlow(bookId: string, force = false): Promise<bool
     pages: pages.map((p) => p.text),
     cast: (book.cast ?? []).map((c) => c.name).filter(Boolean),
     objects: (book.objects ?? []).map((o) => o.name).filter(Boolean),
+    places: knownPlaces,
   })
   const flow: StoryFlow = {
     signature: currentSignature(book, pages),
     scannedAt: Date.now(),
     scenes: res.scenes.map((sc) => ({
       id: crypto.randomUUID(),
-      setting: sc.setting,
+      setting: snapSetting(sc.setting, knownPlaces),
       time: sc.time || undefined,
       characters: sc.characters,
       clothing: sc.clothing || undefined,
