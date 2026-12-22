@@ -7,6 +7,7 @@ import { BookCard } from '@/components/BookCard'
 import { NewBookDialog } from '@/components/NewBookDialog'
 import { Hero } from '@/components/Hero'
 import { FolderPanel } from '@/components/FolderPanel'
+import { ClaudePanel } from '@/components/ClaudePanel'
 
 export default function LibraryPage() {
   const [showNew, setShowNew] = useState(false)
@@ -41,6 +42,7 @@ export default function LibraryPage() {
         </header>
 
         <FolderPanel />
+        <ClaudePanel />
 
         {books === undefined ? (
           <p className="mt-16 text-center text-muted">Loading…</p>

@@ -51,10 +51,10 @@ class FolderSettingsDB extends Dexie {
 }
 const settings = new FolderSettingsDB()
 
-async function getSetting<T>(key: string): Promise<T | undefined> {
+export async function getSetting<T>(key: string): Promise<T | undefined> {
   return (await settings.kv.get(key))?.value as T | undefined
 }
-async function setSetting(key: string, value: unknown) {
+export async function setSetting(key: string, value: unknown) {
   await settings.kv.put({ key, value })
 }
 

@@ -26,6 +26,18 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Claude connector ("Books from Claude")**: a remote MCP server at
+  `/api/mcp/<VIOLA_CONNECTOR_KEY>` (hand-rolled stateless Streamable HTTP,
+  JSON responses; tools create_book, update_book, list_books, get_book,
+  delete_book) writes to an online inbox in Upstash Redis (`lib/connector/
+  store.ts`, REST, env `KV_REST_API_URL/TOKEN` or `UPSTASH_REDIS_REST_*`).
+  Viola polls `/api/inbox` (POST, keyed) every minute (`ClaudeInbox` in the
+  layout): new books become locked-page books (`bookFromIncoming`: pages joined
+  by blank lines so each is one page), Claude's changes are applied (page text
+  only when no page has a picture), and a library summary is reported back so
+  list_books can show it. The book id is kept, so update_book works after
+  pickup. Setup panel: `ClaudePanel` on the library page (key stored in the
+  `viola-folder` settings DB; the setup key is persisted as soon as it's made).
 - **Books folder on this computer** (`lib/folder/library.ts`, Chrome/Edge File
   System Access): "Keep your books on this computer" panel on the library page
   (`FolderPanel`). The author picks a folder; every book is saved as

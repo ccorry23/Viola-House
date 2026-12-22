@@ -6,6 +6,7 @@ import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { SyncProvider } from "@/components/SyncProvider";
 import { VersionWatcher } from "@/components/VersionWatcher";
 import { FolderBackup } from "@/components/FolderBackup";
+import { ClaudeInbox } from "@/components/ClaudeInbox";
 import "./globals.css";
 
 const body = Nunito({
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SyncProvider />
         <VersionWatcher />
         <FolderBackup />
+        <ClaudeInbox />
         <TopBar />
         {children}
         <Toaster
