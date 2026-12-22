@@ -26,6 +26,17 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Books folder on this computer** (`lib/folder/library.ts`, Chrome/Edge File
+  System Access): "Keep your books on this computer" panel on the library page
+  (`FolderPanel`). The author picks a folder; every book is saved as
+  `books/<Title> (<id8>)/book.json` + `assets/<sha>.png` (Blobs anywhere in the
+  Book/Page records are swapped for `{"$file": …}` refs, content-addressed so
+  unchanged pictures aren't rewritten; unused ones are pruned) + `story.txt`.
+  `FolderBackup` (in the layout) auto-saves changed books every 30 s and when
+  the tab is hidden, and calls `navigator.storage.persist()`. "Restore from
+  folder" adds missing books and replaces older browser copies. The folder
+  handle lives in a separate tiny IndexedDB (`viola-folder`). Deleted books stay
+  in the folder (and Restore would bring them back).
 - **Look-ahead continuity** (FLOW_VERSION 3): the story read now returns a
   per-page `state` (how each character is at that moment — asleep in bed with a
   sock on his head) read against the LATER pages too, so an earlier page of a
