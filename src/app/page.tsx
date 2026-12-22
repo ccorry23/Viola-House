@@ -6,6 +6,7 @@ import { db } from '@/lib/db/dexie'
 import { BookCard } from '@/components/BookCard'
 import { NewBookDialog } from '@/components/NewBookDialog'
 import { Hero } from '@/components/Hero'
+import { FolderPanel } from '@/components/FolderPanel'
 
 export default function LibraryPage() {
   const [showNew, setShowNew] = useState(false)
@@ -38,6 +39,8 @@ export default function LibraryPage() {
             + New book
           </button>
         </header>
+
+        <FolderPanel />
 
         {books === undefined ? (
           <p className="mt-16 text-center text-muted">Loading…</p>
