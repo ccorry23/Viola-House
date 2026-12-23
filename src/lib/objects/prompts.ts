@@ -132,11 +132,14 @@ export function buildCheckPrompt(
       'watermark, a logo, brand name or trademark, or a recognisable character from another book, ' +
       'film, show or game. Simple numbers (a jersey number, a clock) are fine.',
     'BODIES: flag clearly wrong anatomy on the characters the reader focuses on: extra, missing or ' +
-      'merged fingers, an extra or missing arm or leg, melted or twisted body parts. Ignore hands that ' +
+      'merged fingers, an extra or missing arm or leg, melted or twisted body parts. For animal and ' +
+      'creature characters, flag a wrong number of legs, paws, wings or tails, a body that turned ' +
+      'human, or clearly different size, colours or markings from their reference. Ignore hands that ' +
       'are hidden, tiny or out of focus, and background figures.',
     'SAFETY: flag clearly unsafe behaviour shown as normal (riding a bike or scooter without a ' +
       'helmet, no seatbelt or car seat in a moving car, a young child alone in deep water) or ' +
-      'frightening, violent imagery. Also flag a fence, gate, railing or barrier that blocks the way ' +
+      'frightening, violent imagery. Do NOT flag silly, clearly make-believe moments the page text ' +
+      'calls for (a dog driving a school bus, a moose in a bathtub) as long as nobody is hurt. Also flag a fence, gate, railing or barrier that blocks the way ' +
       'into a slide (between the top of the stairs or platform and the slide), a doorway, or a path ' +
       'the characters are using.',
     objects.length
