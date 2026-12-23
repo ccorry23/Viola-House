@@ -57,13 +57,27 @@ const NO_STRAY_MARKS =
 const ANATOMY =
   'Draw bodies correctly: every hand has exactly four fingers and a thumb (five digits), no extra, ' +
   'missing or merged fingers; two arms and two legs per person; no extra or missing limbs; natural, ' +
-  'comfortable poses with no melted or twisted body parts.'
+  'comfortable poses with no melted or twisted body parts. Animal and creature characters (a dog, a ' +
+  'dragon, a moose) keep their own natural body shape and number of legs, paws, wings or tails, and ' +
+  'the same size, colours and markings on every page as in their reference picture — they may act ' +
+  'and show feelings like people, but their bodies do not turn human unless the story says so.'
 const SAFE_BEHAVIOUR =
   'Model safe behaviour for young readers: helmets on bikes and scooters, car seats or seatbelts in ' +
   'cars, a grown-up nearby around water and roads. Nothing frightening, violent or unsafe shown as ' +
   'normal or fun. Play equipment, doors and paths must stay usable: never put a fence, gate, railing ' +
   'or barrier across the way from the stairs or platform into a slide, across a doorway, or across a ' +
-  'path a character is using (railings along the sides are fine).'
+  'path a character is using (railings along the sides are fine). Silly, clearly make-believe moments ' +
+  'the story calls for are fine and should look fun \u2014 a dog driving a school bus, a moose in a ' +
+  'bathtub \u2014 as long as they stay gentle and nobody is shown getting hurt; everyday real-life ' +
+  'scenes still follow the safety rules above.'
+
+// Page-only: vary the shots across the book so pages don't look like one
+// picture repeated. CHARACTER_FRAMING still decides where faces go.
+const SHOT_VARIETY =
+  'Choose a camera view that suits this moment and differs from the page before, so the book has a ' +
+  'varied mix: close-ups for big feelings, medium shots for action and talking, and wide shots that ' +
+  'show the whole place for arrivals, scene changes and big moments; vary the angle too (eye level, a ' +
+  'little from above, low and looking up). Faces still stay visible and in the upper three quarters.'
 
 // Page-only: the scene must agree with the text in who is there and when.
 const SCENE_MATCHES_TEXT =
@@ -203,6 +217,7 @@ export function buildPagePrompt(
     hasCover ? COVER_STYLE_ONLY : '',
     hasCover && extras.coverHasTitle ? IGNORE_COVER_TITLE : '',
     CHARACTER_FRAMING,
+    note ? '' : SHOT_VARIETY,
     SCENE_MATCHES_TEXT,
     objectClause(objects, firstObject),
     hasCover ? COVER_OBJECT_RULE : '',

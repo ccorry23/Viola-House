@@ -26,6 +26,14 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Picture rules for silly books, animals and shot variety** (`lib/images/
+  prompt.ts`): SAFE_BEHAVIOUR allows gentle, clearly make-believe gags the
+  story calls for (a dog driving a school bus); ANATOMY covers animal/creature
+  characters (natural shape, leg/wing/tail count, same size and markings as
+  their reference); new SHOT_VARIETY asks for a mix of close-up/medium/wide
+  shots and angles (skipped when the page has a scene composition note). The
+  after-painting check (`buildCheckPrompt`) was aligned so it doesn't flag the
+  gags and does flag animal body mistakes.
 - **Claude connector ("Books from Claude")**: a remote MCP server at
   `/api/mcp/<VIOLA_CONNECTOR_KEY>` (hand-rolled stateless Streamable HTTP,
   JSON responses; tools create_book, update_book, list_books, get_book,
