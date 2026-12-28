@@ -8,7 +8,7 @@ import type { TrimId } from '@/lib/kdp/constants'
 
 export const TRIM_IDS: TrimId[] = ['8.5x8.5', '8x10', '7x10']
 
-/** The book fields Claude can fill in (all text — Viola paints the pictures). */
+/** The book fields Claude can fill in (text; pictures come separately via add_picture). */
 export interface BookFields {
   title?: string
   author?: string
@@ -124,4 +124,33 @@ export function mergeFields<T extends BookFields>(base: T, next: BookFields): T 
   const merged = { ...base, ...next } as T
   if (base.amazon || next.amazon) merged.amazon = { ...base.amazon, ...next.amazon }
   return merged
+}
+
+/** Where a sent picture goes: a page (1 = first story page), the front cover or the back cover. */
+export type PictureTarget = number | 'cover' | 'back_cover'
+
+/** A picture waiting in the inbox (its bytes are stored separately). */
+export interface IncomingPicture {
+  id: string
+  bookId: string
+  target: PictureTarget
+  /** MIME type, e.g. image/png. */
+  type: string
+  size: number
+  addedAt: number
+}
+
+/** "5", 5, "page 5", "cover", "front cover", "back cover" → a target (or null). */
+export function parseTarget(v: unknown): PictureTarget | null {
+  if (typeof v === 'number') return Number.isInteger(v) && v >= 1 ? v : null
+  if (typeof v !== 'string') return null
+  const s = v.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (s === 'cover' || s === 'front_cover' || s === 'front') return 'cover'
+  if (s === 'back_cover' || s === 'back') return 'back_cover'
+  const m = s.match(/^(?:page_?)?(\d{1,3})$/)
+  return m && Number(m[1]) >= 1 ? Number(m[1]) : null
+}
+
+export function targetLabel(t: PictureTarget): string {
+  return t === 'cover' ? 'the front cover' : t === 'back_cover' ? 'the back cover' : `page ${t}`
 }
