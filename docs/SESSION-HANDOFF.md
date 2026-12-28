@@ -26,6 +26,15 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Connector pictures (`add_picture`)**: any MCP client (Claude, Grok) can send
+  a finished picture for a page / the cover / the back cover as a direct https
+  link. The server downloads it (`lib/connector/fetchImage.ts`: https only,
+  public addresses only incl. after redirects, PNG/JPEG/WebP/GIF by magic
+  bytes, ≤4 MB), stores it in Upstash (`viola:pictures` hash + `viola:pic:<id>`
+  base64; a newer picture for the same spot replaces a waiting one). Viola's
+  pickup fetches each via POST `/api/inbox/picture`, places it with undo
+  history (`setPageImageWithHistory` 'upload' / `setBookCoverWithHistory` /
+  `backCoverImage`) and acks it through `/api/inbox` (`ack.pictures`).
 - **Picture rules for silly books, animals and shot variety** (`lib/images/
   prompt.ts`): SAFE_BEHAVIOUR allows gentle, clearly make-believe gags the
   story calls for (a dog driving a school bus); ANATOMY covers animal/creature

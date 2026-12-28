@@ -1,12 +1,12 @@
 'use client'
 
-import { db, getPages, replacePages } from '@/lib/db/dexie'
+import { db, getPages, replacePages, setBookCoverWithHistory, setPageImageWithHistory } from '@/lib/db/dexie'
 import { getSetting, setSetting } from '@/lib/folder/library'
 import { DEFAULT_TRIM } from '@/lib/kdp/constants'
 import { sameCharacter } from '@/lib/objects/flow'
 import { pagesFromBreaks } from '@/lib/pages/split'
 import { newBook, type Book, type CastMember, type ListingCopy, type Page } from '@/lib/types'
-import type { BookFields, BookUpdate, IncomingBook, LibraryEntry } from './types'
+import type { BookFields, BookUpdate, IncomingBook, IncomingPicture, LibraryEntry } from './types'
 
 /**
  * Viola's side of the Claude connector: pick up books Claude added to the
@@ -165,6 +165,8 @@ export interface PickupResult {
   status: InboxStatus
   added: string[]
   updated: string[]
+  /** Pictures put in books: book title → how many. */
+  pictures: Record<string, number>
 }
 
 async function post(body: object): Promise<{ status: number; data: Record<string, unknown> }> {
@@ -191,8 +193,9 @@ function statusFrom(status: number, data: Record<string, unknown>): InboxStatus 
 export async function pickUpFromClaude(): Promise<PickupResult> {
   const added: string[] = []
   const updated: string[] = []
+  const placed: Record<string, number> = {}
   const key = await connectorKey()
-  if (!key) return { status: { kind: 'off' }, added, updated }
+  if (!key) return { status: { kind: 'off' }, added, updated, pictures: placed }
 
   // Report the library only when it changed (or every few hours).
   const summary = await librarySummary()
@@ -202,12 +205,17 @@ export async function pickUpFromClaude(): Promise<PickupResult> {
 
   let { status, data } = await post({ key, library: sendLibrary ? summary : undefined })
   const bad = statusFrom(status, data)
-  if (bad) return { status: bad, added, updated }
+  if (bad) return { status: bad, added, updated, pictures: placed }
   if (sendLibrary) await setSetting('librarySig', { sig, at: Date.now() })
 
   const books = (data.books as IncomingBook[]) ?? []
   const changes = (data.updates as BookUpdate[]) ?? []
-  const ack = { books: [] as { id: string; updatedAt: number }[], updates: [] as { id: string; updatedAt: number }[] }
+  const pics = (data.pictures as IncomingPicture[]) ?? []
+  const ack = {
+    books: [] as { id: string; updatedAt: number }[],
+    updates: [] as { id: string; updatedAt: number }[],
+    pictures: [] as string[],
+  }
 
   for (const b of books) {
     try {
@@ -245,11 +253,64 @@ export async function pickUpFromClaude(): Promise<PickupResult> {
     }
   }
 
-  if (ack.books.length || ack.updates.length) {
+  // Pictures go in after the books, so a picture for a book that just arrived
+  // finds it. Oldest first, so a newer picture for the same spot wins.
+  const waitingIds = new Set(books.map((b) => b.id))
+  for (const p of [...pics].sort((a, b) => a.addedAt - b.addedAt)) {
+    try {
+      const book = await db.books.get(p.bookId)
+      if (!book) {
+        // Still waiting to be added → try next time; deleted in Viola → drop.
+        if (!waitingIds.has(p.bookId) || ack.books.some((a) => a.id === p.bookId)) ack.pictures.push(p.id)
+        continue
+      }
+      const blob = await fetchPicture(key, p.id)
+      if (blob === 'gone') {
+        ack.pictures.push(p.id)
+        continue
+      }
+      if (await placePicture(book, p, blob)) placed[book.title] = (placed[book.title] ?? 0) + 1
+      ack.pictures.push(p.id)
+    } catch {
+      // try again next time
+    }
+  }
+
+  if (ack.books.length || ack.updates.length || ack.pictures.length) {
     // Report the library again so Claude sees the new books in it.
     const fresh = await librarySummary()
     ;({ status, data } = await post({ key, ack, library: fresh }))
     if (status === 200) await setSetting('librarySig', { sig: JSON.stringify(fresh), at: Date.now() })
   }
-  return { status: { kind: 'ok', checkedAt: Date.now() }, added, updated }
+  return { status: { kind: 'ok', checkedAt: Date.now() }, added, updated, pictures: placed }
+}
+
+async function fetchPicture(key: string, id: string): Promise<Blob | 'gone'> {
+  const res = await fetch('/api/inbox/picture', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, id }),
+    cache: 'no-store',
+  })
+  if (res.status === 404) return 'gone'
+  if (!res.ok) throw new Error(`Picture download failed (${res.status})`)
+  const blob = await res.blob()
+  if (!blob.type.startsWith('image/')) throw new Error('Not a picture')
+  return blob
+}
+
+/** Put a sent picture where it belongs (the old one goes to undo history). */
+async function placePicture(book: Book, p: IncomingPicture, blob: Blob): Promise<boolean> {
+  if (p.target === 'cover') {
+    await setBookCoverWithHistory(book.id, blob)
+    return true
+  }
+  if (p.target === 'back_cover') {
+    await db.books.update(book.id, { backCoverImage: blob, updatedAt: Date.now() })
+    return true
+  }
+  const page = (await getPages(book.id))[p.target - 1]
+  if (!page) return false // the book has fewer pages now
+  await setPageImageWithHistory(page.id, blob, 'upload')
+  return true
 }

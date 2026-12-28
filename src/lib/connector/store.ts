@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import type { BookUpdate, IncomingBook, LibraryEntry } from './types'
+import type { BookUpdate, IncomingBook, IncomingPicture, LibraryEntry } from './types'
 
 /**
  * The online inbox between Claude and Viola, kept in Upstash Redis (added to
@@ -8,13 +8,17 @@ import type { BookUpdate, IncomingBook, LibraryEntry } from './types'
  * already in Viola, and a summary of the library Viola reports back.
  *
  * Keys: viola:inbox (hash id → IncomingBook), viola:updates (hash id →
- * BookUpdate), viola:library (hash id → LibraryEntry), viola:library:at.
+ * BookUpdate), viola:library (hash id → LibraryEntry), viola:library:at,
+ * viola:pictures (hash id → IncomingPicture) with each picture's bytes under
+ * viola:pic:<id> (base64) until Viola picks it up.
  */
 
 const INBOX = 'viola:inbox'
 const UPDATES = 'viola:updates'
 const LIBRARY = 'viola:library'
 const LIBRARY_AT = 'viola:library:at'
+const PICTURES = 'viola:pictures'
+const picKey = (id: string) => `viola:pic:${id}`
 
 function redisEnv() {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
@@ -144,5 +148,28 @@ export const library = {
     // DEL + first HSET together; the rest one by one (each under the limit).
     await pipeline(cmds.slice(0, 2))
     for (const c of cmds.slice(2)) await one(c)
+  },
+}
+
+// ---- Pictures sent for a book (cover, back cover or a page) ----
+
+export const pictures = {
+  list: async () => parseHash<IncomingPicture>(await one(['HGETALL', PICTURES])),
+  /** Store a picture; one sent earlier for the same spot (not picked up yet) is replaced. */
+  put: async (p: IncomingPicture, base64: string) => {
+    const old = (await pictures.list()).filter((x) => x.bookId === p.bookId && x.target === p.target)
+    await pipeline([
+      ['SET', picKey(p.id), base64],
+      ['HSET', PICTURES, p.id, JSON.stringify(p)],
+    ])
+    if (old.length) await pictures.remove(old.map((x) => x.id))
+  },
+  data: async (id: string) => {
+    const raw = await one(['GET', picKey(id)])
+    return typeof raw === 'string' ? raw : null
+  },
+  remove: async (ids: string[]) => {
+    if (!ids.length) return
+    await pipeline([['HDEL', PICTURES, ...ids], ['DEL', ...ids.map(picKey)]])
   },
 }

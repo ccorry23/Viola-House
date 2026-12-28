@@ -42,7 +42,10 @@ export async function checkInboxNow(): Promise<InboxStatus | null> {
     set({ status: r.status })
     for (const t of r.added) toast.success(`New book from Claude: “${t}”`, { duration: 6000 })
     if (r.updated.length) toast(`Claude updated: ${r.updated.map((t) => `“${t}”`).join(', ')}`, { icon: '✏️' })
-    if (r.added.length || r.updated.length) autosaveNow()
+    for (const [t, n] of Object.entries(r.pictures)) {
+      toast.success(`${n === 1 ? 'A new picture' : `${n} new pictures`} for “${t}”`, { icon: '🖼️', duration: 6000 })
+    }
+    if (r.added.length || r.updated.length || Object.keys(r.pictures).length) autosaveNow()
     return r.status
   } catch {
     // Offline: keep the last status and try again later.

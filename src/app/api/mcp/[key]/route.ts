@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server'
-import { cleanFields, mergeFields, type BookFields, type IncomingBook, type LibraryEntry } from '@/lib/connector/types'
-import { connectorProblems, inbox, keyMatches, library, updates } from '@/lib/connector/store'
+import {
+  cleanFields,
+  mergeFields,
+  parseTarget,
+  targetLabel,
+  type BookFields,
+  type IncomingBook,
+  type IncomingPicture,
+  type LibraryEntry,
+} from '@/lib/connector/types'
+import { connectorProblems, inbox, keyMatches, library, pictures, updates } from '@/lib/connector/store'
+import { fetchPicture, PictureError } from '@/lib/connector/fetchImage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -20,7 +30,9 @@ const INSTRUCTIONS = [
   'Use create_book to add a finished story to the author’s library: the title, each page’s text in order, ' +
     'and as much as you can of the art style, the front-cover characters, the recurring characters (with ' +
     'how they look), the back-cover blurb and the Amazon description, subtitle and 7 keywords.',
-  'Viola paints the pictures itself — you cannot make or send images.',
+  'Viola can paint the pictures itself. If pictures for a book were already made elsewhere, send each one ' +
+    'with add_picture: the book id, where it goes (a page number — 1 is the first story page — or "cover" or ' +
+    '"back_cover"), and a direct https link to the image file (PNG, JPEG or WebP, up to 4 MB).',
   'New books wait in an inbox until Viola is next open on the author’s computer, then appear in the library. ' +
     'Use list_books to see the library and the inbox, and update_book to change or fill in a book later.',
   'Picture books usually have 24–32 pages with one or two short sentences each.',
@@ -98,6 +110,28 @@ const TOOLS = [
       required: ['id'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'add_picture',
+    title: 'Add a picture to a book',
+    description:
+      'Put a finished picture on a page, the front cover or the back cover of a book (in the library or the ' +
+      'inbox). Give a direct https link to the image file itself (PNG, JPEG or WebP, up to 4 MB) — not a web ' +
+      'page that shows it. Viola downloads it now and puts it in the book next time Viola is open; an earlier ' +
+      'picture on that page is kept in its undo history. Send one call per picture.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The book id from create_book or list_books.' },
+        page: {
+          type: 'string',
+          description: 'Where it goes: a page number like "1" (the first story page), or "cover", or "back_cover".',
+        },
+        image_url: { type: 'string', description: 'Direct https link to the image file.' },
+      },
+      required: ['id', 'page', 'image_url'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: 'list_books',
@@ -186,8 +220,37 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
     return `Saved changes to “${entry.title}”; Viola will apply them next time it’s open.${pagesNote}`
   }
 
+  if (name === 'add_picture') {
+    if (!id) throw new ToolError('Give the book id.')
+    const target = parseTarget(args.page)
+    if (!target) throw new ToolError('page must be a page number like "3", or "cover", or "back_cover".')
+    const link = typeof args.image_url === 'string' ? args.image_url.trim() : ''
+    if (!link) throw new ToolError('Give image_url: the direct https link to the picture.')
+    const waiting = await inbox.get(id)
+    const entry = waiting ? null : await library.get(id)
+    if (!waiting && !entry) throw new ToolError(`No book with id ${id}. Use list_books to find it.`)
+    const title = waiting?.title ?? entry!.title
+    const pageCount = waiting ? waiting.pages.length : entry!.pageCount
+    if (typeof target === 'number' && target > pageCount) {
+      throw new ToolError(`“${title}” has ${pageCount} pages, so there is no page ${target}.`)
+    }
+    let pic: { bytes: Uint8Array; type: string }
+    try {
+      pic = await fetchPicture(link)
+    } catch (e) {
+      if (e instanceof PictureError) throw new ToolError(e.message)
+      throw e
+    }
+    const p: IncomingPicture = { id: crypto.randomUUID(), bookId: id, target, type: pic.type, size: pic.bytes.length, addedAt: Date.now() }
+    await pictures.put(p, Buffer.from(pic.bytes).toString('base64'))
+    return (
+      `Got it — the picture for ${targetLabel(target)} of “${title}” (${Math.max(1, Math.round(p.size / 1024))} KB) will be ` +
+      'put in the book next time Viola is open on the author’s computer.'
+    )
+  }
+
   if (name === 'list_books') {
-    const [lib, waiting, at] = await Promise.all([library.list(), inbox.list(), library.reportedAt()])
+    const [lib, waiting, at, pics] = await Promise.all([library.list(), inbox.list(), library.reportedAt(), pictures.list()])
     const lines: string[] = []
     lines.push(
       waiting.length
@@ -201,6 +264,7 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
             lib.sort((a, b) => b.updatedAt - a.updatedAt).map(libraryLine).join('\n')
         : 'Library: Viola hasn’t reported its library yet (it does when it’s open with the connector set up).'
     )
+    if (pics.length) lines.push(`Pictures waiting to be put in books: ${pics.length}.`)
     return lines.join('\n\n')
   }
 
