@@ -2,15 +2,14 @@ import { NextResponse } from 'next/server'
 import {
   cleanFields,
   mergeFields,
-  parseTarget,
-  targetLabel,
   type BookFields,
   type IncomingBook,
-  type IncomingPicture,
   type LibraryEntry,
 } from '@/lib/connector/types'
 import { connectorProblems, inbox, keyMatches, library, pictures, updates } from '@/lib/connector/store'
 import { fetchPicture, PictureError } from '@/lib/connector/fetchImage'
+import { pictureSpot, savePicture } from '@/lib/connector/savePicture'
+import { makeUploadToken, UPLOAD_HOURS } from '@/lib/connector/uploadToken'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,7 +31,9 @@ const INSTRUCTIONS = [
     'how they look), the back-cover blurb and the Amazon description, subtitle and 7 keywords.',
   'Viola can paint the pictures itself. If pictures for a book were already made elsewhere, send each one ' +
     'with add_picture: the book id, where it goes (a page number — 1 is the first story page — or "cover" or ' +
-    '"back_cover"), and a direct https link to the image file (PNG, JPEG or WebP, up to 4 MB).',
+    '"back_cover"), and a direct https link to the image file (PNG, JPEG or WebP, up to 4 MB). If the pictures ' +
+    'are files on your own computer, call add_picture once with image_url "upload": it returns a private upload ' +
+    'link and a curl command that sends the files straight to Viola. Never put them on a public file host.',
   'New books wait in an inbox until Viola is next open on the author’s computer, then appear in the library. ' +
     'Use list_books to see the library and the inbox, and update_book to change or fill in a book later.',
   'Picture books usually have 24–32 pages with one or two short sentences each.',
@@ -117,7 +118,8 @@ const TOOLS = [
     description:
       'Put a finished picture on a page, the front cover or the back cover of a book (in the library or the ' +
       'inbox). Give a direct https link to the image file itself (PNG, JPEG or WebP, up to 4 MB) — not a web ' +
-      'page that shows it. Viola downloads it now and puts it in the book next time Viola is open; an earlier ' +
+      'page that shows it. If the picture is a file on your computer instead, give image_url "upload" to get an ' +
+      'upload link and curl command that work for every picture of that book. Viola downloads it now and puts it in the book next time Viola is open; an earlier ' +
       'picture on that page is kept in its undo history. Send one call per picture.',
     inputSchema: {
       type: 'object',
@@ -127,9 +129,9 @@ const TOOLS = [
           type: 'string',
           description: 'Where it goes: a page number like "1" (the first story page), or "cover", or "back_cover".',
         },
-        image_url: { type: 'string', description: 'Direct https link to the image file.' },
+        image_url: { type: 'string', description: 'Direct https link to the image file, or "upload" to send files from your computer.' },
       },
-      required: ['id', 'page', 'image_url'],
+      required: ['id', 'page'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
@@ -183,7 +185,20 @@ function libraryLine(e: LibraryEntry): string {
   return `- ${e.title}${e.author ? ` by ${e.author}` : ''} (id ${e.id}) — ${e.status}; ${art}; ${extras.join(', ')}`
 }
 
-async function callTool(name: string, args: Record<string, unknown>): Promise<string> {
+/** How to send picture files straight from the caller's computer. */
+function uploadHelp(bookId: string, title: string, origin: string): string {
+  const url = `${origin}/api/upload/${makeUploadToken(bookId)}`
+  return [
+    `To send picture files from your computer straight into “${title}”, run this in a terminal, once per picture:`,
+    `curl -sS --data-binary @cover.jpg "${url}?page=cover"`,
+    'Change the file name and the page each time: page=1 is the first story page, then page=2 and so on, plus ' +
+      'page=cover and page=back_cover. PNG, JPEG or WebP, up to 4 MB each.',
+    'Each one answers {"ok":true,…} when Viola has it, or {"ok":false,"error":…} saying what to fix.',
+    `The link works for this book only, for ${UPLOAD_HOURS} hours. Keep it private.`,
+  ].join('\n')
+}
+
+async function callTool(name: string, args: Record<string, unknown>, origin: string): Promise<string> {
   const id = typeof args.id === 'string' ? args.id.trim() : ''
 
   if (name === 'create_book') {
@@ -222,31 +237,20 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
 
   if (name === 'add_picture') {
     if (!id) throw new ToolError('Give the book id.')
-    const target = parseTarget(args.page)
-    if (!target) throw new ToolError('page must be a page number like "3", or "cover", or "back_cover".')
     const link = typeof args.image_url === 'string' ? args.image_url.trim() : ''
-    if (!link) throw new ToolError('Give image_url: the direct https link to the picture.')
-    const waiting = await inbox.get(id)
-    const entry = waiting ? null : await library.get(id)
-    if (!waiting && !entry) throw new ToolError(`No book with id ${id}. Use list_books to find it.`)
-    const title = waiting?.title ?? entry!.title
-    const pageCount = waiting ? waiting.pages.length : entry!.pageCount
-    if (typeof target === 'number' && target > pageCount) {
-      throw new ToolError(`“${title}” has ${pageCount} pages, so there is no page ${target}.`)
-    }
-    let pic: { bytes: Uint8Array; type: string }
     try {
-      pic = await fetchPicture(link)
+      const spot = await pictureSpot(id, args.page)
+      if (!/^https?:/i.test(link)) return uploadHelp(id, spot.title, origin)
+      try {
+        return await savePicture(id, spot, (await fetchPicture(link)).bytes)
+      } catch (e) {
+        if (e instanceof PictureError) throw new ToolError(`${e.message}\n\n${uploadHelp(id, spot.title, origin)}`)
+        throw e
+      }
     } catch (e) {
       if (e instanceof PictureError) throw new ToolError(e.message)
       throw e
     }
-    const p: IncomingPicture = { id: crypto.randomUUID(), bookId: id, target, type: pic.type, size: pic.bytes.length, addedAt: Date.now() }
-    await pictures.put(p, Buffer.from(pic.bytes).toString('base64'))
-    return (
-      `Got it — the picture for ${targetLabel(target)} of “${title}” (${Math.max(1, Math.round(p.size / 1024))} KB) will be ` +
-      'put in the book next time Viola is open on the author’s computer.'
-    )
   }
 
   if (name === 'list_books') {
@@ -302,7 +306,7 @@ const rpcError = (id: RpcRequest['id'], code: number, message: string) => ({
   error: { code, message },
 })
 
-async function handle(req: RpcRequest): Promise<object | null> {
+async function handle(req: RpcRequest, origin: string): Promise<object | null> {
   const isNotification = req.id === undefined || req.id === null
   const result = async (): Promise<unknown> => {
     switch (req.method) {
@@ -323,7 +327,7 @@ async function handle(req: RpcRequest): Promise<object | null> {
         const name = typeof req.params?.name === 'string' ? req.params.name : ''
         const args = (req.params?.arguments ?? {}) as Record<string, unknown>
         try {
-          const text = await callTool(name, args)
+          const text = await callTool(name, args, origin)
           return { content: [{ type: 'text', text }] }
         } catch (e) {
           const msg = e instanceof ToolError ? e.message : `Viola couldn’t do that: ${e instanceof Error ? e.message : 'unknown error'}`
@@ -354,6 +358,7 @@ export async function POST(request: Request, ctx: RouteContext<'/api/mcp/[key]'>
   if (problems.length) {
     return NextResponse.json(rpcError(null, -32002, 'The Viola connector storage is not set up yet.'), { status: 503 })
   }
+  const origin = new URL(request.url).origin
   let body: unknown
   try {
     body = await request.json()
@@ -361,10 +366,10 @@ export async function POST(request: Request, ctx: RouteContext<'/api/mcp/[key]'>
     return NextResponse.json(rpcError(null, -32700, 'Parse error'), { status: 400 })
   }
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((r) => handle(r as RpcRequest)))).filter(Boolean)
+    const out = (await Promise.all(body.map((r) => handle(r as RpcRequest, origin)))).filter(Boolean)
     return out.length ? NextResponse.json(out) : new Response(null, { status: 202 })
   }
-  const out = await handle(body as RpcRequest)
+  const out = await handle(body as RpcRequest, origin)
   return out ? NextResponse.json(out) : new Response(null, { status: 202 })
 }
 
