@@ -26,6 +26,13 @@ To ship it:
 4. Print Previewer → check pages (untick "Guides") → **Approve**.
 
 ## Just added (this session)
+- **Direct picture upload** (`/api/upload/<token>?page=N|cover|back_cover`):
+  for agents whose pictures are local files (Grok's bot). `add_picture` with
+  `image_url: "upload"` (or none, or after a bad link) returns a curl command
+  with a signed link (`lib/connector/uploadToken.ts`: HMAC with the connector
+  key, one book, 3 hours; never contains the key). Raw body, PUT or form file.
+  Shared checks/saving in `lib/connector/savePicture.ts`. No new tool name, so
+  clients with a cached tool list can use it without reconnecting.
 - **Connector pictures (`add_picture`)**: any MCP client (Claude, Grok) can send
   a finished picture for a page / the cover / the back cover as a direct https
   link. The server downloads it (`lib/connector/fetchImage.ts`: https only,
