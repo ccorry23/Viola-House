@@ -1230,6 +1230,12 @@ function PageCard({
             </figcaption>
           </figure>
         </div>
+        {/* The whole page text, to judge both pictures against. */}
+        {page.text && (
+          <p className="whitespace-pre-wrap break-words border-b border-border px-3 py-3 text-sm leading-relaxed">
+            {page.text}
+          </p>
+        )}
         {candidateCheck?.status === 'flag' && (
           <div className="flex flex-wrap gap-2 border-b border-border px-3 pt-3 pb-1">
             <button
@@ -1326,7 +1332,8 @@ function PageCard({
         )}
       </div>
       <div className="p-3">
-        <p className="line-clamp-2 text-sm text-muted">{page.text}</p>
+        {/* The whole page text, so it can be checked against the picture right here. */}
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{page.text}</p>
 
         {flow && here && (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
