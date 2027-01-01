@@ -227,7 +227,8 @@ export async function buildCoverPdf({
       frontImageBlob,
       fwPx,
       fhPx,
-      Math.round(topInsetIn * PRINT_DPI)
+      Math.round(topInsetIn * PRINT_DPI),
+      'reflect'
     )
     frontImageBytes = up.jpg
     frontBand = up.band

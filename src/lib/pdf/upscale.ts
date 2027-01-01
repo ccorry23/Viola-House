@@ -78,7 +78,9 @@ export async function upscaleToImage(
   blob: Blob,
   wPx: number,
   hPx: number,
-  topInsetPx = 0
+  topInsetPx = 0,
+  /** 'reflect' mirrors the art into the top strip (covers); 'stretch' bleeds one row of colour up. */
+  topFill: 'stretch' | 'reflect' = 'stretch'
 ): Promise<UpscaleResult> {
   const bmp = await createImageBitmap(blob)
   const canvas = document.createElement('canvas')
@@ -110,7 +112,18 @@ export async function upscaleToImage(
 
   // Fill the top strip by stretching the art's top row upward — a seamless
   // colour bleed that matches the art's own top edge (no hard seam, no border).
-  if (inset > 0) {
+  if (inset > 0 && topFill === 'reflect') {
+    // Mirror the art's own top edge so sky and leaves carry on upward, with no streaks.
+    const strip = document.createElement('canvas')
+    strip.width = wPx
+    strip.height = inset
+    strip.getContext('2d')!.drawImage(canvas, 0, artTop, wPx, inset, 0, 0, wPx, inset)
+    ctx.save()
+    ctx.translate(0, inset)
+    ctx.scale(1, -1)
+    ctx.drawImage(strip, 0, 0)
+    ctx.restore()
+  } else if (inset > 0) {
     ctx.drawImage(canvas, 0, artTop, wPx, 1, 0, 0, wPx, inset)
   }
 
