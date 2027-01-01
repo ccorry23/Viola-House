@@ -111,6 +111,7 @@ export async function exportBook(
     author: book.author,
     showTitle: book.showCoverTitle !== false,
     showAuthor: book.showCoverAuthor !== false,
+    titlePosition: book.coverTitlePosition ?? 'bottom',
     trimSize: book.trimSize,
     pageCount: interior.pageCount,
     frontImageBlob,

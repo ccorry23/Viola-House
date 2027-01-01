@@ -36,6 +36,13 @@ export interface BandStyle {
    * sits mid-page, e.g. the back cover blurb above the barcode strip.
    */
   fadeOut?: { plateauEnd: number; end: number }
+  /**
+   * Optional: the text sits at the TOP of the page. The scrim is then densest
+   * at the top edge, holds behind the text, and fades out to nothing at
+   * `scrimBottom` (PDF y, from page bottom) below it. `textTop` is still the
+   * top of the text block, so the text itself is drawn the same way.
+   */
+  topAnchor?: { textBottom: number; scrimBottom: number }
 }
 
 /**
@@ -86,6 +93,35 @@ export function computeBandStyle(
 }
 
 /**
+ * The same band as computeBandStyle, but hanging from the top of the page:
+ * `textTop` is the top of the text block, and the soft fade runs DOWN from the
+ * top edge, ending a little below the text. Pass band stats sampled from the
+ * TOP of the art so the colours adapt to what is behind the text.
+ */
+export function computeTopBandStyle(
+  band: BandStats | undefined,
+  textTop: number,
+  lineCount: number,
+  size: number,
+  lineH: number,
+  extraLines: ExtraLine[] = [],
+  darkPool: 'soft' | 'strong' = 'strong'
+): BandStyle {
+  const extrasH = extraLines.reduce((s, l) => s + l.lineH, 0)
+  const gap = extraLines.length ? Math.max(3, size * 0.2) : 0
+  const totalH = lineCount * lineH + gap + extrasH
+  const textBottom = textTop - totalH
+  // Reuse the bottom layout's colours and blends, then re-anchor it.
+  const base = computeBandStyle(band, textBottom, lineCount, size, lineH, extraLines, darkPool)
+  const feather = size * 2.4
+  return {
+    ...base,
+    textTop,
+    topAnchor: { textBottom, scrimBottom: Math.max(0, textBottom - feather) },
+  }
+}
+
+/**
  * Composite the soft gradient scrim directly INTO the art's pixels and return a
  * fully OPAQUE JPEG. Because the gradient is alpha-composited onto the real
  * picture on a canvas, it fades seamlessly into the art above the text with no
@@ -115,7 +151,18 @@ export async function bakeScrim(
   const col = `${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)}`
 
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
-  if (style.fadeOut) {
+  if (style.topAnchor) {
+    // Title at the top: densest at the top edge, holding behind the text,
+    // then fading out to nothing a little below it.
+    const endY = Math.min(c.height, c.height - style.topAnchor.scrimBottom * scale)
+    const textBottomY = c.height - style.topAnchor.textBottom * scale
+    const grad = ctx.createLinearGradient(0, 0, 0, endY)
+    grad.addColorStop(0, `rgba(${col},${style.maxBlend})`)
+    grad.addColorStop(clamp01(textBottomY / endY), `rgba(${col},${style.plateauBlend})`)
+    grad.addColorStop(1, `rgba(${col},0)`)
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, c.width, endY)
+  } else if (style.fadeOut) {
     // A pool behind the text only: fade in above, hold, fade out below.
     const endY = Math.min(c.height, c.height - style.fadeOut.end * scale)
     const plateauEndY = c.height - style.fadeOut.plateauEnd * scale

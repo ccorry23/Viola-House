@@ -12,8 +12,8 @@ export interface BandStats {
   b: number
 }
 
-/** Average luminance + colour of the bottom `frac` of a canvas (0..1 values). */
-function sampleBottomBand(source: HTMLCanvasElement, frac = 0.3): BandStats {
+/** Average luminance + colour of the bottom (or top) `frac` of a canvas (0..1 values). */
+function sampleBottomBand(source: HTMLCanvasElement, frac = 0.3, fromTop = false): BandStats {
   try {
     // Downscale first so reading pixels is cheap regardless of print size.
     const sw = 80
@@ -26,8 +26,10 @@ function sampleBottomBand(source: HTMLCanvasElement, frac = 0.3): BandStats {
     tmp.height = sh
     const tctx = tmp.getContext('2d')!
     tctx.drawImage(source, 0, 0, sw, sh)
-    const top = Math.floor(sh * (1 - frac))
-    const { data } = tctx.getImageData(0, top, sw, sh - top)
+    // Bottom band: exactly as before. Top band: the same height from the top.
+    const top = fromTop ? 0 : Math.floor(sh * (1 - frac))
+    const bandH = fromTop ? sh - Math.floor(sh * (1 - frac)) : sh - top
+    const { data } = tctx.getImageData(0, top, sw, bandH)
     let r = 0
     let g = 0
     let b = 0
@@ -59,6 +61,8 @@ export interface UpscaleResult {
   jpg: Uint8Array
   /** Brightness/colour of the text band region, for adaptive overlays. */
   band: BandStats
+  /** The same for the top of the art, for a title placed at the top. */
+  topBand: BandStats
 }
 
 // JPEG quality for the illustrations. At 300 DPI a picture-book illustration is
@@ -128,12 +132,13 @@ export async function upscaleToImage(
   }
 
   const band = sampleBottomBand(canvas)
+  const topBand = sampleBottomBand(canvas, 0.3, true)
 
   const out = await new Promise<Blob | null>((res) =>
     canvas.toBlob(res, 'image/jpeg', JPEG_QUALITY)
   )
   if (!out) throw new Error('Image processing failed')
-  return { jpg: new Uint8Array(await out.arrayBuffer()), band }
+  return { jpg: new Uint8Array(await out.arrayBuffer()), band, topBand }
 }
 
 /**

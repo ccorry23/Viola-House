@@ -6,7 +6,8 @@ import { PT_PER_INCH, SAFE_MARGIN_IN, TRIM_SIZES, type TrimId } from '@/lib/kdp/
 import { loadPdfFonts } from '@/lib/pdf/fonts'
 import { bodyFontDef, type BodyFontId } from '@/lib/pdf/bodyFonts'
 import { fitFontSize } from '@/lib/pdf/text'
-import { computeBandStyle, bakeScrim, type ExtraLine, type BandStyle } from '@/lib/pdf/textband'
+import { computeBandStyle, computeTopBandStyle, bakeScrim, type ExtraLine, type BandStyle } from '@/lib/pdf/textband'
+import type { CoverTitlePosition } from '@/lib/types'
 import { upscaleToImage } from '@/lib/pdf/upscale'
 
 /**
@@ -43,6 +44,7 @@ export async function renderEbookCover({
   author,
   showTitle = true,
   showAuthor = true,
+  titlePosition = 'bottom',
   trimSize,
   frontImageBlob,
   bodyFont,
@@ -51,6 +53,7 @@ export async function renderEbookCover({
   author?: string
   showTitle?: boolean
   showAuthor?: boolean
+  titlePosition?: CoverTitlePosition
   trimSize: TrimId
   frontImageBlob: Blob | null
   bodyFont?: BodyFontId
@@ -82,7 +85,8 @@ export async function renderEbookCover({
   // --- Title plan (mirrors cover.ts) ---
   const inset = SAFE_MARGIN_IN * PT_PER_INCH
   const maxW = wPt - inset * 2
-  const textBottom = inset + 6
+  const atTop = titlePosition === 'top'
+  let textBottom = inset + 6
   const byline = author?.trim() ? `by ${author.trim()}` : ''
   const wantAuthor = showAuthor && Boolean(byline)
   let plan: {
@@ -104,6 +108,13 @@ export async function renderEbookCover({
     const fit = fitFontSize(byline, body, maxW, hPt * 0.12, 22, 13)
     plan = { lines: fit.lines, size: fit.size, font: body, lineH: fit.size * 1.3, extras: [] }
   }
+  // Title at the top: the block hangs just below the top safe line.
+  if (plan && atTop) {
+    const gapTop = plan.extras.length ? Math.max(3, plan.size * 0.2) : 0
+    const blockH =
+      plan.lines.length * plan.lineH + gapTop + plan.extras.reduce((sum, l) => sum + l.lineH, 0)
+    textBottom = hPt - inset - 6 - blockH
+  }
 
   const canvas = document.createElement('canvas')
   canvas.width = W
@@ -116,7 +127,14 @@ export async function renderEbookCover({
     const up = await upscaleToImage(frontImageBlob, W, H, 0)
     let art = up.jpg
     if (plan) {
-      style = computeBandStyle(up.band, textBottom, plan.lines.length, plan.size, plan.lineH, plan.extras)
+      if (atTop) {
+        const gapTop = plan.extras.length ? Math.max(3, plan.size * 0.2) : 0
+        const blockH =
+          plan.lines.length * plan.lineH + gapTop + plan.extras.reduce((sum, l) => sum + l.lineH, 0)
+        style = computeTopBandStyle(up.topBand, textBottom + blockH, plan.lines.length, plan.size, plan.lineH, plan.extras)
+      } else {
+        style = computeBandStyle(up.band, textBottom, plan.lines.length, plan.size, plan.lineH, plan.extras)
+      }
       art = await bakeScrim(up.jpg, hPt, style)
     }
     const bmp = await createImageBitmap(new Blob([art as BlobPart], { type: 'image/jpeg' }))

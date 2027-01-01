@@ -68,6 +68,7 @@ export function PublishPhase({
 
   const showCoverTitle = book.showCoverTitle !== false
   const showCoverAuthor = book.showCoverAuthor !== false
+  const coverTitlePosition = book.coverTitlePosition ?? 'bottom'
 
   // Keep the author field in sync if the book changes underneath us.
   useEffect(() => {
@@ -276,6 +277,38 @@ export function PublishPhase({
             Turn one off if your cover picture already has that text printed on
             it.
           </p>
+
+          {(showCoverTitle || showCoverAuthor) && (
+            <fieldset className="mt-3">
+              <legend className="text-sm font-semibold">
+                Where the title goes on the front cover
+              </legend>
+              <div className="mt-1 flex flex-wrap gap-4 text-sm">
+                {(
+                  [
+                    ['bottom', 'Bottom'],
+                    ['top', 'Top'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="radio"
+                      name={`cover-title-position-${book.id}`}
+                      value={value}
+                      checked={coverTitlePosition === value}
+                      onChange={() => patchBook(book.id, { coverTitlePosition: value })}
+                      className="h-4 w-4 accent-[color:var(--accent)]"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                The author line and the soft fade behind the words go with the
+                title. Pick Top if the bottom of your cover picture is busy.
+              </p>
+            </fieldset>
+          )}
 
           <fieldset className="mt-4">
             <legend className="text-xs font-semibold text-muted">

@@ -85,6 +85,7 @@ export async function exportEbook(
     author: book.author,
     showTitle: book.showCoverTitle !== false,
     showAuthor: book.showCoverAuthor !== false,
+    titlePosition: book.coverTitlePosition ?? 'bottom',
     trimSize: book.trimSize,
     frontImageBlob,
     bodyFont: book.bodyFont,

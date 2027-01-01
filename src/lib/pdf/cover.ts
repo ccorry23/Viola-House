@@ -17,8 +17,10 @@ import {
 import { loadPdfFonts } from './fonts'
 import type { BodyFontId } from './bodyFonts'
 import { fitFontSize, wrapText } from './text'
+import type { CoverTitlePosition } from '@/lib/types'
 import {
   computeBandStyle,
+  computeTopBandStyle,
   bakeScrim,
   drawBandText,
   type ExtraLine,
@@ -39,6 +41,8 @@ export interface BuildCoverInput {
   showTitle?: boolean
   /** Whether to print the author byline on the front cover. */
   showAuthor?: boolean
+  /** Where the title and byline sit on the front cover. Default: bottom. */
+  titlePosition?: CoverTitlePosition
   trimSize: TrimId
   /** Interior page count — drives spine width. */
   pageCount: number
@@ -71,6 +75,7 @@ export async function buildCoverPdf({
   author,
   showTitle = true,
   showAuthor = true,
+  titlePosition = 'bottom',
   trimSize,
   pageCount,
   frontImageBlob,
@@ -219,6 +224,7 @@ export async function buildCoverPdf({
   // edge — otherwise hardcover art would be pushed into the board wrap.
   let frontImageBytes: Uint8Array | null = null
   let frontBand: BandStats | undefined
+  let frontTopBand: BandStats | undefined
   if (frontImageBlob) {
     const fwPx = Math.round((frontW / PT_PER_INCH) * PRINT_DPI)
     const fhPx = Math.round((hPt / PT_PER_INCH) * PRINT_DPI)
@@ -232,14 +238,15 @@ export async function buildCoverPdf({
     )
     frontImageBytes = up.jpg
     frontBand = up.band
+    frontTopBand = up.topBand
   }
 
   // Front text column: inside the trim safe area, clear of the spine/hinge.
   const frontSafeLeft = frontX + spineClear
   const frontSafeW = wPt - outerPt - inset - frontSafeLeft
 
-  // Front title and/or author (bottom of the front cover, inside the trim safe
-  // area). Each is independently optional — turning one off is useful when the
+  // Front title and/or author (bottom of the front cover by default, or the
+  // top when the book says so; always inside the trim safe area). Each is independently optional — turning one off is useful when the
   // cover art already has that text printed on it. Computed BEFORE the front
   // art is drawn so its soft fade can be baked into the art (seamless), just
   // like the interior pages. On a plain colored cover it's plain dark ink.
@@ -258,7 +265,7 @@ export async function buildCoverPdf({
 
   if (wantTitle || wantAuthor) {
     const maxW = frontSafeW
-    const textBottom = inset + outerPt + 6
+    const atTop = titlePosition === 'top'
 
     // The title is the main (largest) text; the byline is a smaller line under
     // it. With the title hidden, the byline becomes the main line instead.
@@ -284,16 +291,33 @@ export async function buildCoverPdf({
       mainFont = body
     }
     const lineH = mainSize * 1.3
+    // Bottom: the block rests just above the bottom safe line. Top: it hangs
+    // just below the top safe line (measured from the trim, past the bleed).
+    const gap = extraLines.length ? Math.max(3, mainSize * 0.2) : 0
+    const blockH =
+      mainLines.length * lineH + gap + extraLines.reduce((s, l) => s + l.lineH, 0)
+    const textBottom = atTop
+      ? hPt - outerPt - inset - 6 - blockH
+      : inset + outerPt + 6
     titlePlan = { mainLines, mainSize, mainFont, lineH, extraLines, textBottom }
     if (frontImageBytes) {
-      titlePlan.style = computeBandStyle(
-        frontBand,
-        textBottom,
-        mainLines.length,
-        mainSize,
-        lineH,
-        extraLines
-      )
+      titlePlan.style = atTop
+        ? computeTopBandStyle(
+            frontTopBand,
+            textBottom + blockH,
+            mainLines.length,
+            mainSize,
+            lineH,
+            extraLines
+          )
+        : computeBandStyle(
+            frontBand,
+            textBottom,
+            mainLines.length,
+            mainSize,
+            lineH,
+            extraLines
+          )
     }
   }
 

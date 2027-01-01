@@ -3,6 +3,9 @@ import type { BodyFontId } from './pdf/bodyFonts'
 
 export type BookStatus = 'drafting' | 'illustrating' | 'ready'
 
+/** Where the typed title sits on the front cover. */
+export type CoverTitlePosition = 'top' | 'bottom'
+
 export const BOOK_STATUS_LABEL: Record<BookStatus, string> = {
   drafting: 'Drafting',
   illustrating: 'Illustrating',
@@ -231,6 +234,11 @@ export interface Book {
    *  checked for spelling and safe placement; the typed title is then off. */
   paintedTitle?: boolean
   showCoverTitle?: boolean
+  /**
+   * Where the typed title (and byline) sits on the front cover. Books saved
+   * before this setting existed have none, which means the bottom, as before.
+   */
+  coverTitlePosition?: CoverTitlePosition
   /**
    * Whether to print the author byline on the cover. Off is useful when the
    * art already has it. Defaults to on (undefined).
